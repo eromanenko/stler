@@ -1,5 +1,7 @@
+import { ImageCanvas } from '../selection/ImageCanvas';
 import { useStore } from '../state/store';
 import type { Step } from '../state/store';
+import { UploadZone } from '../ui/UploadZone';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'upload', label: 'Upload' },
@@ -10,6 +12,7 @@ const STEPS: { id: Step; label: string }[] = [
 
 export default function App() {
   const step = useStore((state) => state.step);
+  const image = useStore((state) => state.image);
 
   return (
     <div className="app">
@@ -35,9 +38,7 @@ export default function App() {
           </ol>
         </nav>
       </header>
-      <main className="main">
-        <p>Image → SVG → STL converter. Ready for Phase 1 (Upload + canvas).</p>
-      </main>
+      <main className="main">{image ? <ImageCanvas /> : <UploadZone />}</main>
     </div>
   );
 }
