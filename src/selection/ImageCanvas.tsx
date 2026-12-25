@@ -1,18 +1,44 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useStore } from '../state/store';
 import { Toolbar } from '../ui/Toolbar';
 import { maskToRgba } from './maskOverlay';
+import { normalizeBox } from './session';
+import type { Box, PromptPoint } from './session';
+import type { PointerMods } from './useSelection';
 import { fitView, pan, screenToImage, zoomAt } from './viewTransform';
 import type { Point, View } from './viewTransform';
 
+export interface CanvasOverlay {
+  points: PromptPoint[];
+  box: Box | null;
+}
+
 export interface ImageCanvasProps {
-  onImagePointer?: (p: Point, e: PointerEvent) => void;
+  onImageClick?: (p: Point, mods: PointerMods) => void;
+  onImageBox?: (box: Box, mods: PointerMods) => void;
+  overlay?: CanvasOverlay;
+  toolbarExtra?: ReactNode;
+  statusExtra?: ReactNode;
 }
 
 const DEFAULT_MASK_COLOR = [47, 111, 235] as const;
+const DRAG_THRESHOLD_PX = 4;
 
-export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
+function clampToImage(p: Point, width: number, height: number): Point {
+  return {
+    x: Math.max(0, Math.min(width, p.x)),
+    y: Math.max(0, Math.min(height, p.y)),
+  };
+}
+
+export function ImageCanvas({
+  onImageClick,
+  onImageBox,
+  overlay,
+  toolbarExtra,
+  statusExtra,
+}: ImageCanvasProps) {
   const image = useStore((state) => state.image);
   const mask = useStore((state) => state.mask);
   const reset = useStore((state) => state.reset);
@@ -22,12 +48,21 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
   const viewRef = useRef<View>({ scale: 1, offsetX: 0, offsetY: 0 });
   const containerSizeRef = useRef({ width: 0, height: 0 });
   const hasFittedRef = useRef(false);
+  const hoveredRef = useRef(false);
   const panStateRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startScreen: Point;
+    startImg: Point;
+    mods: PointerMods;
+    isBox: boolean;
+  } | null>(null);
 
   const [view, setView] = useState<View>({ scale: 1, offsetX: 0, offsetY: 0 });
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [cursorImgPos, setCursorImgPos] = useState<Point | null>(null);
+  const [dragBox, setDragBox] = useState<Box | null>(null);
 
   const applyView = useCallback((next: View) => {
     viewRef.current = next;
@@ -44,15 +79,15 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
 
   const maskOverlayCanvas = useMemo(() => {
     if (!image || !mask) return null;
-    const overlay = document.createElement('canvas');
-    overlay.width = image.width;
-    overlay.height = image.height;
-    const ctx = overlay.getContext('2d');
+    const overlayCanvas = document.createElement('canvas');
+    overlayCanvas.width = image.width;
+    overlayCanvas.height = image.height;
+    const ctx = overlayCanvas.getContext('2d');
     if (!ctx) return null;
     const rgba = maskToRgba(mask, image.width, image.height, DEFAULT_MASK_COLOR, 110);
     const imgData = new ImageData(new Uint8ClampedArray(rgba), image.width, image.height);
     ctx.putImageData(imgData, 0, 0);
-    return overlay;
+    return overlayCanvas;
   }, [image, mask]);
 
   const draw = useCallback(() => {
@@ -88,7 +123,47 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 1 / currentView.scale;
     ctx.strokeRect(0, 0, image.width, image.height);
-  }, [image, maskOverlayCanvas]);
+
+    const activeBox = dragBox ?? overlay?.box ?? null;
+    if (activeBox) {
+      const x = activeBox.x1;
+      const y = activeBox.y1;
+      const w = activeBox.x2 - activeBox.x1;
+      const h = activeBox.y2 - activeBox.y1;
+      ctx.save();
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 2 / currentView.scale;
+      ctx.setLineDash([6 / currentView.scale, 4 / currentView.scale]);
+      ctx.strokeRect(x, y, w, h);
+      ctx.restore();
+    }
+
+    if (overlay?.points && overlay.points.length > 0) {
+      const r = 8 / currentView.scale;
+      const signLen = 4 / currentView.scale;
+      const strokeW = 1.75 / currentView.scale;
+      for (const pt of overlay.points) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = pt.positive ? '#22c55e' : '#ef4444';
+        ctx.fill();
+        ctx.lineWidth = strokeW;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(pt.x - signLen, pt.y);
+        ctx.lineTo(pt.x + signLen, pt.y);
+        if (pt.positive) {
+          ctx.moveTo(pt.x, pt.y - signLen);
+          ctx.lineTo(pt.x, pt.y + signLen);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }, [dragBox, image, maskOverlayCanvas, overlay]);
 
   // Fit whenever a new image loads
   useEffect(() => {
@@ -127,12 +202,12 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
     return () => observer.disconnect();
   }, [draw, fitToContainer]);
 
-  // Redraw when view or mask overlay changes
+  // Redraw when view, overlay, or drag box changes
   useEffect(() => {
     draw();
   }, [draw, view]);
 
-  // Track Space key for panning
+  // Track Space key for panning, and prevent Alt menu focus while hovered
   useEffect(() => {
     const isEditable = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
@@ -144,6 +219,8 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
       if (event.code === 'Space' && !isEditable(event.target)) {
         event.preventDefault();
         setSpacePressed(true);
+      } else if ((event.key === 'Alt' || event.keyCode === 18) && hoveredRef.current) {
+        event.preventDefault();
       }
     };
 
@@ -156,7 +233,9 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
     const onBlur = () => {
       setSpacePressed(false);
       panStateRef.current = null;
+      dragStateRef.current = null;
       setIsPanning(false);
+      setDragBox(null);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -212,16 +291,18 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
       return;
     }
 
-    if (event.button === 0 && onImagePointer) {
+    if (event.button === 0 && (onImageClick || onImageBox)) {
       const rect = canvas.getBoundingClientRect();
-      const imgPt = screenToImage(
-        viewRef.current,
-        event.clientX - rect.left,
-        event.clientY - rect.top,
-      );
-      if (imgPt.x >= 0 && imgPt.y >= 0 && imgPt.x < image.width && imgPt.y < image.height) {
-        onImagePointer(imgPt, event.nativeEvent);
-      }
+      const screenPt = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      const imgPt = screenToImage(viewRef.current, screenPt.x, screenPt.y);
+      dragStateRef.current = {
+        pointerId: event.pointerId,
+        startScreen: screenPt,
+        startImg: imgPt,
+        mods: { shift: event.shiftKey, alt: event.altKey },
+        isBox: false,
+      };
+      canvas.setPointerCapture(event.pointerId);
     }
   };
 
@@ -239,11 +320,22 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
     }
 
     const rect = canvas.getBoundingClientRect();
-    const imgPt = screenToImage(
-      viewRef.current,
-      event.clientX - rect.left,
-      event.clientY - rect.top,
-    );
+    const screenPt = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const imgPt = screenToImage(viewRef.current, screenPt.x, screenPt.y);
+
+    if (dragStateRef.current && dragStateRef.current.pointerId === event.pointerId) {
+      const ds = dragStateRef.current;
+      const dist = Math.hypot(screenPt.x - ds.startScreen.x, screenPt.y - ds.startScreen.y);
+      if (dist > DRAG_THRESHOLD_PX) {
+        ds.isBox = true;
+      }
+      if (ds.isBox) {
+        const a = clampToImage(ds.startImg, image.width, image.height);
+        const b = clampToImage(imgPt, image.width, image.height);
+        setDragBox(normalizeBox(a, b));
+      }
+    }
+
     if (imgPt.x >= 0 && imgPt.y >= 0 && imgPt.x < image.width && imgPt.y < image.height) {
       setCursorImgPos(imgPt);
     } else {
@@ -251,21 +343,68 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
     }
   };
 
-  const endPan = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const onPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
+    if (!canvas || !image) return;
+
     if (panStateRef.current && panStateRef.current.pointerId === event.pointerId) {
-      if (canvas?.hasPointerCapture(event.pointerId)) {
+      if (canvas.hasPointerCapture(event.pointerId)) {
         canvas.releasePointerCapture(event.pointerId);
       }
       panStateRef.current = null;
       setIsPanning(false);
+      return;
+    }
+
+    if (dragStateRef.current && dragStateRef.current.pointerId === event.pointerId) {
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      const ds = dragStateRef.current;
+      dragStateRef.current = null;
+      setDragBox(null);
+
+      if (ds.isBox && onImageBox) {
+        const rect = canvas.getBoundingClientRect();
+        const endImg = screenToImage(
+          viewRef.current,
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+        );
+        const a = clampToImage(ds.startImg, image.width, image.height);
+        const b = clampToImage(endImg, image.width, image.height);
+        const box = normalizeBox(a, b);
+        if (box.x2 - box.x1 >= 1 && box.y2 - box.y1 >= 1) {
+          onImageBox(box, ds.mods);
+        }
+      } else if (!ds.isBox && onImageClick) {
+        const p = ds.startImg;
+        if (p.x >= 0 && p.y >= 0 && p.x < image.width && p.y < image.height) {
+          onImageClick(p, ds.mods);
+        }
+      }
+    }
+  };
+
+  const onPointerCancel = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (canvas?.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+    if (panStateRef.current?.pointerId === event.pointerId) {
+      panStateRef.current = null;
+      setIsPanning(false);
+    }
+    if (dragStateRef.current?.pointerId === event.pointerId) {
+      dragStateRef.current = null;
+      setDragBox(null);
     }
   };
 
   if (!image) return null;
 
   const isScaled = image.width !== image.originalWidth || image.height !== image.originalHeight;
-  const cursorClass = isPanning ? 'grabbing' : spacePressed ? 'grab' : 'default';
+  const cursorClass = isPanning ? 'grabbing' : spacePressed ? 'grab' : 'crosshair';
 
   return (
     <section className="workspace" aria-label="Image workspace">
@@ -274,17 +413,24 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
         onZoomIn={() => zoomCenter(1.25)}
         onZoomOut={() => zoomCenter(0.8)}
         onNewImage={reset}
+        extra={toolbarExtra}
       />
       <div ref={containerRef} className="canvas-container">
         <canvas
           ref={canvasRef}
           className="image-canvas"
           style={{ cursor: cursorClass }}
+          onPointerEnter={() => {
+            hoveredRef.current = true;
+          }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
-          onPointerUp={endPan}
-          onPointerCancel={endPan}
-          onPointerLeave={() => setCursorImgPos(null)}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+          onPointerLeave={() => {
+            hoveredRef.current = false;
+            setCursorImgPos(null);
+          }}
           onDoubleClick={fitToContainer}
         />
       </div>
@@ -296,10 +442,9 @@ export function ImageCanvas({ onImagePointer }: ImageCanvasProps) {
         <span>Zoom: {Math.round(view.scale * 100)}%</span>
         <span>
           Cursor:{' '}
-          {cursorImgPos
-            ? `${Math.floor(cursorImgPos.x)}, ${Math.floor(cursorImgPos.y)}`
-            : '—'}
+          {cursorImgPos ? `${Math.floor(cursorImgPos.x)}, ${Math.floor(cursorImgPos.y)}` : '—'}
         </span>
+        {statusExtra}
       </div>
     </section>
   );

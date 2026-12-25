@@ -3,6 +3,7 @@ import type { LoadedImage } from '../state/store';
 export const MAX_PROCESSING_SIDE = 1024;
 export const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 const ACCEPTED_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
+let nextImageId = 1;
 
 export interface ProcessingSize {
   width: number;
@@ -81,6 +82,7 @@ export async function loadImageFile(file: File): Promise<LoadedImage> {
     const imageData = ctx.getImageData(0, 0, width, height);
 
     return {
+      id: nextImageId++,
       name: stripExtension(file.name),
       originalWidth,
       originalHeight,

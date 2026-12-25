@@ -21,6 +21,7 @@ describe('useStore', () => {
 
   it('setImage sets step to select and resets mask; reset returns to upload', () => {
     const fakeImage = {
+      id: 1,
       name: 'meeple',
       originalWidth: 800,
       originalHeight: 600,

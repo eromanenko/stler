@@ -20,4 +20,9 @@ describe('App', () => {
     render(<App />);
     expect(screen.getByRole('button', { name: 'Choose image' })).toBeInTheDocument();
   });
+
+  it('renders example image buttons in the upload zone', () => {
+    render(<App />);
+    expect(screen.getByRole('button', { name: 'Example: Blue icon' })).toBeInTheDocument();
+  });
 });

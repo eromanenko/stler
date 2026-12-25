@@ -1,4 +1,4 @@
-import { ImageCanvas } from '../selection/ImageCanvas';
+import { SelectStep } from '../selection/SelectStep';
 import { useStore } from '../state/store';
 import type { Step } from '../state/store';
 import { UploadZone } from '../ui/UploadZone';
@@ -38,7 +38,7 @@ export default function App() {
           </ol>
         </nav>
       </header>
-      <main className="main">{image ? <ImageCanvas /> : <UploadZone />}</main>
+      <main className="main">{image ? <SelectStep key={image.id} /> : <UploadZone />}</main>
     </div>
   );
 }

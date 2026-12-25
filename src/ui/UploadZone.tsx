@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
+import { EXAMPLES } from '../app/examples';
 import { ACCEPTED_TYPES, loadImageFile } from '../app/imageLoader';
 import { useStore } from '../state/store';
 
@@ -96,6 +97,27 @@ export function UploadZone() {
     }
   };
 
+  const handleExampleClick = async (filename: string) => {
+    setError(null);
+    setIsLoading(true);
+    try {
+      const url = `${import.meta.env.BASE_URL}examples/${filename}`;
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(`Could not load example (${response.status})`);
+      }
+      const blob = await response.blob();
+      const file = new File([blob], filename, { type: blob.type });
+      const loaded = await loadImageFile(file);
+      setImage(loaded);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not load example';
+      setError(message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <div
       className={isDragging ? 'upload-zone dragging' : 'upload-zone'}
@@ -128,6 +150,29 @@ export function UploadZone() {
             {error}
           </p>
         )}
+        <div className="examples-section">
+          <h2 className="examples-heading">Or try an example:</h2>
+          <div className="examples">
+            {EXAMPLES.map((example) => (
+              <button
+                key={example.file}
+                type="button"
+                className="example-btn"
+                aria-label={`Example: ${example.label}`}
+                disabled={isLoading}
+                onClick={() => void handleExampleClick(example.file)}
+              >
+                <img
+                  src={`${import.meta.env.BASE_URL}examples/${example.file}`}
+                  alt=""
+                  width={64}
+                  height={64}
+                />
+                <span>{example.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );

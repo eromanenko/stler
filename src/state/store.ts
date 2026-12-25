@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 
 export type Step = 'upload' | 'select' | 'svg' | 'stl';
+export type SelectionEngine = 'sam' | 'grabcut';
 
 export interface LoadedImage {
+  id: number;
   name: string;
   originalWidth: number;
   originalHeight: number;
@@ -15,9 +17,11 @@ export interface LoadedImage {
 
 export interface AppState {
   step: Step;
+  engine: SelectionEngine;
   image: LoadedImage | null;
   mask: Uint8Array | null;
   setStep: (step: Step) => void;
+  setEngine: (engine: SelectionEngine) => void;
   setImage: (img: LoadedImage | null) => void;
   setMask: (mask: Uint8Array | null) => void;
   reset: () => void;
@@ -25,9 +29,11 @@ export interface AppState {
 
 export const useStore = create<AppState>((set) => ({
   step: 'upload',
+  engine: 'sam',
   image: null,
   mask: null,
   setStep: (step) => set({ step }),
+  setEngine: (engine) => set({ engine }),
   setImage: (img) =>
     set({
       image: img,
@@ -36,9 +42,10 @@ export const useStore = create<AppState>((set) => ({
     }),
   setMask: (mask) => set({ mask }),
   reset: () =>
-    set({
+    set((state) => ({
+      engine: state.engine,
       image: null,
       mask: null,
       step: 'upload',
-    }),
+    })),
 }));

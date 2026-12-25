@@ -153,7 +153,8 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 1rem;
-  max-width: 420px;
+  max-width: 760px;
+  width: 100%;
 }
 
 .upload-hint {
@@ -167,6 +168,62 @@ body {
   margin: 0;
   color: #ff7b72;
   font-size: 0.875rem;
+}
+
+.examples-section {
+  margin-top: 0.75rem;
+  width: 100%;
+}
+
+.examples-heading {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #9aa3b2;
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.example-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  width: 88px;
+  padding: 0.5rem 0.35rem;
+  border: 1px solid #2c3342;
+  border-radius: 8px;
+  background: #1b1f2a;
+  color: #c5cddb;
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.example-btn:hover:not(:disabled) {
+  border-color: #3d7cf5;
+  background: #232a3a;
+  color: #ffffff;
+}
+
+.example-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.example-btn img {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 4px;
+  padding: 2px;
 }
 
 .workspace {
@@ -218,4 +275,80 @@ body {
   font-size: 0.8125rem;
   color: #9aa3b2;
   padding: 0.25rem 0.25rem 0;
+}
+
+.select-step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-height: 0;
+}
+
+.selection-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid #303646;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #161922;
+}
+
+.seg-btn {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid #303646;
+  background: transparent;
+  color: #b7bfce;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.seg-btn:last-child {
+  border-right: 0;
+}
+
+.seg-btn:hover:not(.active) {
+  background: #222735;
+  color: #e6e8ee;
+}
+
+.seg-btn.active {
+  background: #2f6feb;
+  color: #ffffff;
+}
+
+.status-text {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-text.ready {
+  color: #4ade80;
+}
+
+.status-text.error {
+  color: #ff7b72;
+}
+
+.btn-inline {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.75rem;
+}
+
+.hint-line {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #7f899b;
 }

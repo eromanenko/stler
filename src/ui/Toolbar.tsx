@@ -1,11 +1,14 @@
+import type { ReactNode } from 'react';
+
 export interface ToolbarProps {
   onFit: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onNewImage: () => void;
+  extra?: ReactNode;
 }
 
-export function Toolbar({ onFit, onZoomIn, onZoomOut, onNewImage }: ToolbarProps) {
+export function Toolbar({ onFit, onZoomIn, onZoomOut, onNewImage, extra }: ToolbarProps) {
   return (
     <div className="toolbar" role="toolbar" aria-label="Canvas controls">
       <div className="toolbar-group">
@@ -19,6 +22,7 @@ export function Toolbar({ onFit, onZoomIn, onZoomOut, onNewImage }: ToolbarProps
           Zoom out
         </button>
       </div>
+      {extra}
       <div className="toolbar-group">
         <button type="button" className="btn" onClick={onNewImage}>
           New image
