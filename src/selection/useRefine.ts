@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { isEditableTarget } from '../app/dom';
 import {
   defaultSpeckArea,
   fillHoles,
@@ -133,14 +134,8 @@ export function useRefine({ commitIfActive }: UseRefineOptions) {
 
   // Keyboard shortcuts
   useEffect(() => {
-    const isEditable = (target: EventTarget | null) => {
-      if (!(target instanceof HTMLElement)) return false;
-      const tag = target.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-    };
-
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditable(event.target)) return;
+      if (isEditableTarget(event.target)) return;
 
       const mod = event.ctrlKey || event.metaKey;
       const lower = event.key.toLowerCase();

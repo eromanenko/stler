@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { isEditableTarget } from '../app/dom';
 import { useStore } from '../state/store';
 import type { BrushMode } from '../state/store';
 import { Toolbar } from '../ui/Toolbar';
 import type { Ring } from '../vector/types';
-import { maskToRgba } from './maskOverlay';
+import { writeMaskToRgba } from './maskOverlay';
 import { normalizeBox } from './session';
 import type { Box, PromptPoint } from './session';
 import type { PointerMods } from './useSelection';
@@ -80,6 +81,20 @@ export function ImageCanvas({
     isBox: boolean;
   } | null>(null);
   const brushStrokeRef = useRef<{ pointerId: number; lastImg: Point } | null>(null);
+  const onBrushEndRef = useRef(onBrushEnd);
+  const maskOverlayRef = useRef<{
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    imageData: ImageData;
+    width: number;
+    height: number;
+    mask: Uint8Array | null;
+    version: number;
+  } | null>(null);
+
+  useEffect(() => {
+    onBrushEndRef.current = onBrushEnd;
+  }, [onBrushEnd]);
 
   const [view, setView] = useState<View>({ scale: 1, offsetX: 0, offsetY: 0 });
   const [spacePressed, setSpacePressed] = useState(false);
@@ -101,19 +116,6 @@ export function ImageCanvas({
     applyView(fitView(image.width, image.height, width, height));
     hasFittedRef.current = true;
   }, [applyView, image]);
-
-  const maskOverlayCanvas = useMemo(() => {
-    if (!image || !mask || maskVersion < 0) return null;
-    const overlayCanvas = document.createElement('canvas');
-    overlayCanvas.width = image.width;
-    overlayCanvas.height = image.height;
-    const ctx = overlayCanvas.getContext('2d');
-    if (!ctx) return null;
-    const rgba = maskToRgba(mask, image.width, image.height, DEFAULT_MASK_COLOR, 110);
-    const imgData = new ImageData(new Uint8ClampedArray(rgba), image.width, image.height);
-    ctx.putImageData(imgData, 0, 0);
-    return overlayCanvas;
-  }, [image, mask, maskVersion]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -141,8 +143,48 @@ export function ImageCanvas({
     ctx.imageSmoothingEnabled = currentView.scale < 2;
     ctx.drawImage(image.canvas, 0, 0);
 
-    if (showMask && maskOverlayCanvas) {
-      ctx.drawImage(maskOverlayCanvas, 0, 0);
+    if (showMask && mask) {
+      let overlayState = maskOverlayRef.current;
+      if (
+        !overlayState ||
+        overlayState.width !== image.width ||
+        overlayState.height !== image.height
+      ) {
+        const overlayCanvas = document.createElement('canvas');
+        overlayCanvas.width = image.width;
+        overlayCanvas.height = image.height;
+        const overlayCtx = overlayCanvas.getContext('2d');
+        if (overlayCtx) {
+          overlayState = {
+            canvas: overlayCanvas,
+            ctx: overlayCtx,
+            imageData: overlayCtx.createImageData(image.width, image.height),
+            width: image.width,
+            height: image.height,
+            mask: null,
+            version: -1,
+          };
+          maskOverlayRef.current = overlayState;
+        } else {
+          overlayState = null;
+        }
+      }
+      if (overlayState) {
+        if (overlayState.mask !== mask || overlayState.version !== maskVersion) {
+          writeMaskToRgba(
+            mask,
+            image.width,
+            image.height,
+            DEFAULT_MASK_COLOR,
+            overlayState.imageData.data,
+            110,
+          );
+          overlayState.ctx.putImageData(overlayState.imageData, 0, 0);
+          overlayState.mask = mask;
+          overlayState.version = maskVersion;
+        }
+        ctx.drawImage(overlayState.canvas, 0, 0);
+      }
     }
 
     if (vectorRings && vectorRings.length > 0) {
@@ -229,7 +271,8 @@ export function ImageCanvas({
     image,
     isHovering,
     isPanning,
-    maskOverlayCanvas,
+    mask,
+    maskVersion,
     overlay,
     showMask,
     spacePressed,
@@ -280,14 +323,8 @@ export function ImageCanvas({
 
   // Track Space key for panning, Alt for brush invert / menu prevention
   useEffect(() => {
-    const isEditable = (target: EventTarget | null) => {
-      if (!(target instanceof HTMLElement)) return false;
-      const tag = target.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-    };
-
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code === 'Space' && !isEditable(event.target)) {
+      if (event.code === 'Space' && !isEditableTarget(event.target)) {
         event.preventDefault();
         setSpacePressed(true);
       } else if (event.key === 'Alt' || event.keyCode === 18) {
@@ -311,7 +348,10 @@ export function ImageCanvas({
       setAltHeld(false);
       panStateRef.current = null;
       dragStateRef.current = null;
-      brushStrokeRef.current = null;
+      if (brushStrokeRef.current !== null) {
+        brushStrokeRef.current = null;
+        onBrushEndRef.current?.();
+      }
       setIsPanning(false);
       setDragBox(null);
     };

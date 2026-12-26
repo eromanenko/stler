@@ -5,10 +5,11 @@ import { paintDisc } from './grabcutHints';
 import { buildSamPrompt } from './samPrompt';
 import { addPoint, setBox, startSession } from './session';
 import type { Box, Session } from './session';
+import { isEditableTarget } from '../app/dom';
 import { useStore } from '../state/store';
 import type { SelectionEngine } from '../state/store';
 import { runGrabCut } from '../workers/grabcutClient';
-import { decodeSam, embedImage, initSam } from '../workers/samClient';
+import { decodeSam, embedImage, getCachedSamState, initSam } from '../workers/samClient';
 
 export type SelectionStatusKind =
   | 'idle'
@@ -39,16 +40,26 @@ export function useSelection() {
   const pushHistory = useStore((state) => state.pushHistory);
   const cancelToHistory = useStore((state) => state.cancelToHistory);
 
+  const cached = image ? getCachedSamState(image.id) : { device: null, reshaped: null };
+
   const [mode, setMode] = useState<CombineMode>('new');
   const [session, setSessionState] = useState<Session | null>(null);
-  const [status, setStatus] = useState<SelectionStatus>({ kind: 'idle' });
+  const [status, setStatus] = useState<SelectionStatus>(() => {
+    if (image && engine === 'sam' && cached.reshaped) {
+      return { kind: 'ready', device: cached.device ?? undefined };
+    }
+    if (image && engine === 'grabcut') {
+      return { kind: 'ready' };
+    }
+    return { kind: 'idle' };
+  });
 
   const sessionRef = useRef<Session | null>(null);
   const maskRef = useRef<Uint8Array | null>(mask);
   const reqIdRef = useRef(0);
-  const deviceRef = useRef<'webgpu' | 'wasm' | undefined>(undefined);
-  const reshapedRef = useRef<[number, number] | null>(null);
-  const embeddedImageRef = useRef<object | null>(null);
+  const deviceRef = useRef<'webgpu' | 'wasm' | undefined>(cached.device ?? undefined);
+  const reshapedRef = useRef<[number, number] | null>(cached.reshaped);
+  const embeddedImageRef = useRef<object | null>(cached.reshaped && image ? image : null);
   const samErrorRef = useRef(false);
   const grabcutHintsRef = useRef<{ fg: Uint8Array; bg: Uint8Array } | null>(null);
 
@@ -89,7 +100,7 @@ export function useSelection() {
         }
 
         setStatus({ kind: 'embedding', device: deviceRef.current });
-        const reshaped = await embedImage(image.imageData);
+        const reshaped = await embedImage(image.id, image.imageData);
         if (cancelled) return;
         reshapedRef.current = reshaped;
         embeddedImageRef.current = image;
@@ -190,6 +201,7 @@ export function useSelection() {
             bg: new Uint8Array(image.width * image.height),
           };
           result = await runGrabCut({
+            imageId: image.id,
             imageData: image.imageData,
             rect: nextSession.box,
             fg: null,
@@ -199,6 +211,7 @@ export function useSelection() {
         } else {
           const hints = grabcutHintsRef.current;
           result = await runGrabCut({
+            imageId: image.id,
             imageData: image.imageData,
             rect: null,
             fg: hints?.fg ?? null,
@@ -257,6 +270,14 @@ export function useSelection() {
         return;
       }
 
+      if (engine === 'sam' && !reshapedRef.current) {
+        setStatus({
+          kind: samErrorRef.current ? 'error' : 'embedding',
+          message: samErrorRef.current ? 'AI model is unavailable' : 'Image is still being analyzed',
+        });
+        return;
+      }
+
       if (isNewSession) {
         pushHistory();
       }
@@ -285,6 +306,13 @@ export function useSelection() {
   const handleBox = useCallback(
     (box: Box, mods: PointerMods) => {
       if (!image) return;
+      if (engine === 'sam' && !reshapedRef.current) {
+        setStatus({
+          kind: samErrorRef.current ? 'error' : 'embedding',
+          message: samErrorRef.current ? 'AI model is unavailable' : 'Image is still being analyzed',
+        });
+        return;
+      }
       const boxMode: CombineMode =
         mods.shift && mods.alt ? 'subtract' : mods.shift ? 'add' : mode;
       pushHistory();
@@ -339,14 +367,8 @@ export function useSelection() {
 
   // Enter = done, Esc = cancel
   useEffect(() => {
-    const isEditable = (target: EventTarget | null) => {
-      if (!(target instanceof HTMLElement)) return false;
-      const tag = target.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-    };
-
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditable(event.target)) return;
+      if (isEditableTarget(event.target)) return;
       if (event.key === 'Enter' && sessionRef.current) {
         event.preventDefault();
         commit();

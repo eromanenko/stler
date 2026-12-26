@@ -4,6 +4,7 @@ import type { Box } from '../selection/session';
 type IncomingMessage = {
   type: 'grabcut';
   id: number;
+  imageId: number;
   width: number;
   height: number;
   data: Uint8ClampedArray;
@@ -61,6 +62,7 @@ interface CvInstance {
 let cvPromise: Promise<CvInstance> | null = null;
 let cvInstance: CvInstance | null = null;
 
+let stateImageId = -1;
 let stateW = 0;
 let stateH = 0;
 let imgMat: CvMat | null = null;
@@ -108,11 +110,15 @@ function disposeState() {
   maskMat = null;
   bgdModel = null;
   fgdModel = null;
+  stateImageId = -1;
   stateW = 0;
   stateH = 0;
 }
 
 function clampRect(rect: Box, width: number, height: number) {
+  if (width < 2 || height < 2) {
+    throw new Error('Image is too small for GrabCut');
+  }
   const x1 = Math.max(0, Math.min(width - 2, Math.floor(rect.x1)));
   const y1 = Math.max(0, Math.min(height - 2, Math.floor(rect.y1)));
   const x2 = Math.max(x1 + 1, Math.min(width - 1, Math.ceil(rect.x2)));
@@ -134,9 +140,17 @@ function extractMask(cv: CvInstance, mat: CvMat, pixelCount: number): Uint8Array
 
 async function runGrabCut(msg: IncomingMessage) {
   const cv = await getOpenCv();
-  const { width, height, data, rect, fg, bg, reset } = msg;
+  const { imageId, width, height, data, rect, fg, bg, reset } = msg;
 
-  const needReset = reset || !imgMat || !maskMat || !bgdModel || !fgdModel || stateW !== width || stateH !== height;
+  const needReset =
+    reset ||
+    !imgMat ||
+    !maskMat ||
+    !bgdModel ||
+    !fgdModel ||
+    stateImageId !== imageId ||
+    stateW !== width ||
+    stateH !== height;
 
   if (needReset) {
     disposeState();
@@ -155,6 +169,7 @@ async function runGrabCut(msg: IncomingMessage) {
     maskMat.setTo(bgdScalar);
     bgdModel = cv.Mat.zeros(1, 65, cv.CV_64FC1);
     fgdModel = cv.Mat.zeros(1, 65, cv.CV_64FC1);
+    stateImageId = imageId;
     stateW = width;
     stateH = height;
 

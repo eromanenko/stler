@@ -43,6 +43,10 @@ let embeddedHeight = 0;
 
 let queue: Promise<void> = Promise.resolve();
 
+function disposeTensor(t: unknown): void {
+  (t as { dispose?: () => void } | null | undefined)?.dispose?.();
+}
+
 function post(msg: OutgoingMessage, transfer?: Transferable[]) {
   self.postMessage(msg, transfer ? { transfer } : undefined);
 }
@@ -111,7 +115,20 @@ async function embedImage(id: number, width: number, height: number, data: Uint8
 
   const raw = new RawImage(data, width, height, 4).rgb();
   const inputs = await processor(raw);
-  const embeddings = await model.get_image_embeddings({ pixel_values: inputs.pixel_values });
+  let embeddings: {
+    image_embeddings: Tensor;
+    image_positional_embeddings: Tensor;
+  };
+  try {
+    embeddings = await model.get_image_embeddings({ pixel_values: inputs.pixel_values });
+  } finally {
+    disposeTensor(inputs.pixel_values);
+  }
+
+  if (imageEmbeddings) {
+    disposeTensor(imageEmbeddings.image_embeddings);
+    disposeTensor(imageEmbeddings.image_positional_embeddings);
+  }
 
   imageEmbeddings = embeddings;
   originalSizes = inputs.original_sizes;
@@ -144,38 +161,53 @@ async function decodePrompt(id: number, coords: number[], labels: number[]) {
     [1, 1, n],
   );
 
-  const outputs = (await model({
-    ...imageEmbeddings,
-    input_points,
-    input_labels,
-  })) as { iou_scores: Tensor; pred_masks: Tensor };
+  let outputs: { iou_scores: Tensor; pred_masks: Tensor } | undefined;
+  let processed: Tensor[] | undefined;
 
-  const scoresData = outputs.iou_scores.data as ArrayLike<number>;
-  const bestIdx = pickBestMask(scoresData);
-  const score = Number(scoresData[bestIdx] ?? 0);
+  try {
+    outputs = (await model({
+      ...imageEmbeddings,
+      input_points,
+      input_labels,
+    })) as { iou_scores: Tensor; pred_masks: Tensor };
 
-  const processed = await processor.post_process_masks(
-    outputs.pred_masks,
-    originalSizes,
-    reshapedInputSizes,
-  );
-  const maskTensor = processed[0];
-  const dims = maskTensor.dims;
-  const numMasks = dims.length === 4 ? dims[1] : dims[0];
-  const h = dims[dims.length - 2] ?? embeddedHeight;
-  const w = dims[dims.length - 1] ?? embeddedWidth;
-  const channelIdx = Math.min(bestIdx, Math.max(0, numMasks - 1));
-  const area = w * h;
-  const offset = channelIdx * area;
-  const src = maskTensor.data as ArrayLike<number | boolean>;
+    const scoresData = outputs.iou_scores.data as ArrayLike<number>;
+    const bestIdx = pickBestMask(scoresData);
+    const score = Number(scoresData[bestIdx] ?? 0);
 
-  const outMask = new Uint8Array(area);
-  for (let i = 0; i < area; i++) {
-    const v = src[offset + i];
-    outMask[i] = v === true || (typeof v === 'number' && v > 0) ? 255 : 0;
+    processed = await processor.post_process_masks(
+      outputs.pred_masks,
+      originalSizes,
+      reshapedInputSizes,
+    );
+    const maskTensor = processed[0];
+    const dims = maskTensor.dims;
+    const numMasks = dims.length === 4 ? dims[1] : dims[0];
+    const h = dims[dims.length - 2] ?? embeddedHeight;
+    const w = dims[dims.length - 1] ?? embeddedWidth;
+    const channelIdx = Math.min(bestIdx, Math.max(0, numMasks - 1));
+    const area = w * h;
+    const offset = channelIdx * area;
+    const src = maskTensor.data as ArrayLike<number | boolean>;
+
+    const outMask = new Uint8Array(area);
+    for (let i = 0; i < area; i++) {
+      const v = src[offset + i];
+      outMask[i] = v === true || (typeof v === 'number' && v > 0) ? 255 : 0;
+    }
+
+    post({ type: 'mask', id, mask: outMask, score }, [outMask.buffer]);
+  } finally {
+    disposeTensor(input_points);
+    disposeTensor(input_labels);
+    disposeTensor(outputs?.pred_masks);
+    disposeTensor(outputs?.iou_scores);
+    if (processed) {
+      for (const tensor of processed) {
+        disposeTensor(tensor);
+      }
+    }
   }
-
-  post({ type: 'mask', id, mask: outMask, score }, [outMask.buffer]);
 }
 
 self.onmessage = (event: MessageEvent<IncomingMessage>) => {

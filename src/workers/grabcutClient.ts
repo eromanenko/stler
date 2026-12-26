@@ -1,6 +1,7 @@
 import type { Box } from '../selection/session';
 
 export interface GrabCutArgs {
+  imageId: number;
   imageData: ImageData;
   rect: Box | null;
   fg: Uint8Array | null;
@@ -39,6 +40,8 @@ function ensureWorker(): Worker {
   };
   worker.onerror = (event) => {
     const err = new Error(event.message || 'OpenCV worker error');
+    worker?.terminate();
+    worker = null;
     for (const [, req] of pending) {
       req.reject(err);
     }
@@ -64,6 +67,7 @@ export function runGrabCut(args: GrabCutArgs): Promise<Uint8Array> {
       {
         type: 'grabcut',
         id,
+        imageId: args.imageId,
         width: args.imageData.width,
         height: args.imageData.height,
         data: dataCopy,

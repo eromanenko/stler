@@ -9,6 +9,11 @@ export interface SamDecodeResult {
   score: number;
 }
 
+export interface CachedSamState {
+  device: 'webgpu' | 'wasm' | null;
+  reshaped: [number, number] | null;
+}
+
 type WorkerOutgoing =
   | { type: 'progress'; file: string; progress: number; status: string }
   | { type: 'ready'; device: 'webgpu' | 'wasm' }
@@ -27,7 +32,22 @@ const pending = new Map<number, PendingRequest>();
 let initPromise: Promise<'webgpu' | 'wasm'> | null = null;
 let initResolve: ((device: 'webgpu' | 'wasm') => void) | null = null;
 let initReject: ((err: Error) => void) | null = null;
+let resolvedDevice: 'webgpu' | 'wasm' | null = null;
+let cachedEmbed: {
+  imageId: number;
+  promise: Promise<[number, number]>;
+  reshaped: [number, number] | null;
+} | null = null;
 let progressListener: ((info: SamProgress) => void) | null = null;
+
+function rejectPendingInit(err: Error) {
+  if (initReject) {
+    initReject(err);
+    initResolve = null;
+    initReject = null;
+    initPromise = null;
+  }
+}
 
 function ensureWorker(): Worker {
   if (worker) return worker;
@@ -39,6 +59,7 @@ function ensureWorker(): Worker {
       return;
     }
     if (msg.type === 'ready') {
+      resolvedDevice = msg.device;
       initResolve?.(msg.device);
       initResolve = null;
       initReject = null;
@@ -67,31 +88,31 @@ function ensureWorker(): Worker {
         if (req) {
           pending.delete(msg.id);
           req.reject(err);
-          return;
         }
       }
-      if (initReject) {
-        initReject(err);
-        initResolve = null;
-        initReject = null;
-        initPromise = null;
-      }
+      rejectPendingInit(err);
     }
   };
   worker.onerror = (event) => {
     const err = new Error(event.message || 'SAM worker error');
-    if (initReject) {
-      initReject(err);
-      initResolve = null;
-      initReject = null;
-      initPromise = null;
-    }
+    worker?.terminate();
+    worker = null;
+    resolvedDevice = null;
+    cachedEmbed = null;
+    rejectPendingInit(err);
     for (const [, req] of pending) {
       req.reject(err);
     }
     pending.clear();
   };
   return worker;
+}
+
+export function getCachedSamState(imageId: number): CachedSamState {
+  return {
+    device: resolvedDevice,
+    reshaped: cachedEmbed && cachedEmbed.imageId === imageId ? cachedEmbed.reshaped : null,
+  };
 }
 
 export function initSam(onProgress?: (info: SamProgress) => void): Promise<'webgpu' | 'wasm'> {
@@ -108,11 +129,15 @@ export function initSam(onProgress?: (info: SamProgress) => void): Promise<'webg
   return initPromise;
 }
 
-export function embedImage(imageData: ImageData): Promise<[number, number]> {
+export function embedImage(imageId: number, imageData: ImageData): Promise<[number, number]> {
+  if (cachedEmbed && cachedEmbed.imageId === imageId) {
+    return cachedEmbed.promise;
+  }
+
   const w = ensureWorker();
   const id = nextId++;
   const copy = new Uint8ClampedArray(imageData.data);
-  return new Promise<[number, number]>((resolve, reject) => {
+  const promise = new Promise<[number, number]>((resolve, reject) => {
     pending.set(id, {
       resolve: (val) => resolve(val as [number, number]),
       reject,
@@ -128,6 +153,28 @@ export function embedImage(imageData: ImageData): Promise<[number, number]> {
       [copy.buffer],
     );
   });
+
+  const entry: {
+    imageId: number;
+    promise: Promise<[number, number]>;
+    reshaped: [number, number] | null;
+  } = { imageId, promise, reshaped: null };
+  cachedEmbed = entry;
+
+  promise.then(
+    (reshaped) => {
+      if (cachedEmbed === entry) {
+        entry.reshaped = reshaped;
+      }
+    },
+    () => {
+      if (cachedEmbed === entry) {
+        cachedEmbed = null;
+      }
+    },
+  );
+
+  return promise;
 }
 
 export function decodeSam(coords: number[], labels: number[]): Promise<SamDecodeResult> {
