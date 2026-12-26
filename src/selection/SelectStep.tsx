@@ -1,55 +1,76 @@
+import { RefinePanel } from '../ui/RefinePanel';
 import { SelectionControls, SelectionStatusText } from '../ui/SelectionControls';
 import { ImageCanvas } from './ImageCanvas';
+import { useRefine } from './useRefine';
 import { useSelection } from './useSelection';
 
 export function SelectStep() {
-  const {
-    engine,
-    setEngine,
-    mode,
-    setMode,
-    status,
-    session,
-    handleClick,
-    handleBox,
-    commit,
-    cancel,
-    clear,
-    hasMask,
-  } = useSelection();
+  const selection = useSelection();
+  const refine = useRefine({ commitIfActive: selection.commitIfActive });
 
-  const overlay = session ? { points: session.points, box: session.box } : undefined;
+  const overlay = selection.session
+    ? { points: selection.session.points, box: selection.session.box }
+    : undefined;
+
+  const isBrush = refine.tool === 'brush';
 
   return (
     <div className="select-step">
       <ImageCanvas
-        onImageClick={handleClick}
-        onImageBox={handleBox}
-        overlay={overlay}
+        onImageClick={isBrush ? undefined : selection.handleClick}
+        onImageBox={isBrush ? undefined : selection.handleBox}
+        overlay={isBrush ? undefined : overlay}
+        brush={isBrush ? { size: refine.brushSize, mode: refine.brushMode } : null}
+        onBrushStart={refine.beginStroke}
+        onBrushPaint={refine.paintSegment}
+        onBrushEnd={refine.endStroke}
         toolbarExtra={
           <SelectionControls
-            engine={engine}
-            onEngineChange={setEngine}
-            mode={mode}
-            onModeChange={setMode}
-            hasSession={session !== null}
-            hasMask={hasMask}
-            onDone={commit}
-            onCancel={cancel}
-            onClear={clear}
+            engine={selection.engine}
+            onEngineChange={selection.setEngine}
+            mode={selection.mode}
+            onModeChange={selection.setMode}
+            hasSession={selection.session !== null}
+            hasMask={selection.hasMask}
+            onDone={selection.commit}
+            onCancel={selection.cancel}
+            onClear={selection.clear}
+          />
+        }
+        secondaryToolbar={
+          <RefinePanel
+            tool={refine.tool}
+            onToolChange={(next) => {
+              if (next === 'brush') selection.commitIfActive();
+              refine.setTool(next);
+            }}
+            brushMode={refine.brushMode}
+            onBrushModeChange={refine.setBrushMode}
+            brushSize={refine.brushSize}
+            onBrushSizeChange={refine.setBrushSize}
+            canUndo={refine.canUndo}
+            canRedo={refine.canRedo}
+            hasMask={refine.hasMask}
+            onUndo={refine.undo}
+            onRedo={refine.redo}
+            onFillHoles={refine.fillHoles}
+            onRemoveSpecks={refine.removeSpecks}
+            onKeepLargest={refine.keepLargest}
+            onInvert={refine.invert}
           />
         }
         statusExtra={
           <SelectionStatusText
-            status={status}
-            engine={engine}
-            onSwitchToGrabCut={() => setEngine('grabcut')}
+            status={selection.status}
+            engine={selection.engine}
+            onSwitchToGrabCut={() => selection.setEngine('grabcut')}
           />
         }
       />
       <p className="hint-line">
-        Click to select · Alt+click to exclude · Drag for a box · Shift = add · Shift+Alt = subtract
-        · Enter = done · Esc = cancel
+        {isBrush
+          ? 'Paint to add · Alt+paint to subtract · [ ] size · X toggle · Ctrl+Z undo'
+          : 'Click to select · Alt+click to exclude · Drag for a box · Shift = add · Shift+Alt = subtract · Enter = done · Esc = cancel'}
       </p>
     </div>
   );

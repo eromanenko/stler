@@ -25,3 +25,29 @@ export function paintDisc(
     }
   }
 }
+
+export function paintLine(
+  target: Uint8Array,
+  w: number,
+  h: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  r: number,
+  value: number,
+): void {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dist = Math.hypot(dx, dy);
+  if (dist === 0) {
+    paintDisc(target, w, h, x0, y0, r, value);
+    return;
+  }
+  const step = Math.max(1, r / 2);
+  const steps = Math.max(1, Math.ceil(dist / step));
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    paintDisc(target, w, h, x0 + dx * t, y0 + dy * t, r, value);
+  }
+}

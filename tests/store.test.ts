@@ -46,4 +46,47 @@ describe('useStore', () => {
     expect(useStore.getState().mask).toBeNull();
     expect(useStore.getState().step).toBe('upload');
   });
+
+  it('supports pushHistory, undo, redo, cancelToHistory, and resets history on setImage', () => {
+    const m1 = new Uint8Array([255, 0]);
+    const m2 = new Uint8Array([0, 255]);
+    const m3 = new Uint8Array([255, 255]);
+
+    useStore.getState().setMask(m1);
+    useStore.getState().pushHistory();
+    useStore.getState().setMask(m2);
+
+    useStore.getState().undo();
+    expect(Array.from(useStore.getState().mask!)).toEqual([255, 0]);
+    expect(useStore.getState().history.future).toHaveLength(1);
+
+    useStore.getState().redo();
+    expect(Array.from(useStore.getState().mask!)).toEqual([0, 255]);
+    expect(useStore.getState().history.future).toHaveLength(0);
+
+    // cancelToHistory restores without adding to future (redo stays disabled)
+    useStore.getState().pushHistory();
+    useStore.getState().setMask(m3);
+    useStore.getState().cancelToHistory();
+    expect(Array.from(useStore.getState().mask!)).toEqual([0, 255]);
+    expect(useStore.getState().history.future).toHaveLength(0);
+
+    // setImage resets history, maskVersion, and tool
+    useStore.getState().setTool('brush');
+    useStore.getState().setImage({
+      id: 2,
+      name: 'other',
+      originalWidth: 100,
+      originalHeight: 100,
+      width: 100,
+      height: 100,
+      scale: 1,
+      canvas: {} as HTMLCanvasElement,
+      imageData: {} as ImageData,
+    } as LoadedImage);
+    expect(useStore.getState().history.past).toHaveLength(0);
+    expect(useStore.getState().history.future).toHaveLength(0);
+    expect(useStore.getState().maskVersion).toBe(0);
+    expect(useStore.getState().tool).toBe('select');
+  });
 });

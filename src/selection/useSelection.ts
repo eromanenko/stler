@@ -36,6 +36,8 @@ export function useSelection() {
   const engine = useStore((state) => state.engine);
   const setEngineStore = useStore((state) => state.setEngine);
   const setMask = useStore((state) => state.setMask);
+  const pushHistory = useStore((state) => state.pushHistory);
+  const cancelToHistory = useStore((state) => state.cancelToHistory);
 
   const [mode, setMode] = useState<CombineMode>('new');
   const [session, setSessionState] = useState<Session | null>(null);
@@ -112,9 +114,8 @@ export function useSelection() {
     (nextEngine: SelectionEngine) => {
       if (nextEngine === engine) return;
       reqIdRef.current += 1;
-      const cur = sessionRef.current;
-      if (cur) {
-        setMask(cur.baseMask);
+      if (sessionRef.current) {
+        cancelToHistory();
         setSession(null);
       }
       grabcutHintsRef.current = null;
@@ -125,7 +126,7 @@ export function useSelection() {
         setStatus({ kind: 'ready', device: deviceRef.current });
       }
     },
-    [engine, image, setEngineStore, setMask, setSession],
+    [cancelToHistory, engine, image, setEngineStore, setSession],
   );
 
   const runSam = useCallback(
@@ -223,24 +224,30 @@ export function useSelection() {
     (p: { x: number; y: number }, mods: PointerMods) => {
       if (!image) return;
 
+      const currentSession = sessionRef.current;
       let nextSession: Session;
       let isPositive = true;
+      let isNewSession = false;
 
       if (mods.shift && mods.alt) {
         nextSession = startSession('subtract', maskRef.current);
         grabcutHintsRef.current = null;
+        isNewSession = true;
       } else if (mods.shift) {
         nextSession = startSession('add', maskRef.current);
         grabcutHintsRef.current = null;
+        isNewSession = true;
       } else if (mods.alt) {
-        if (!sessionRef.current) return;
-        nextSession = sessionRef.current;
+        if (!currentSession) return;
+        nextSession = currentSession;
         isPositive = false;
+      } else if (currentSession) {
+        nextSession = currentSession;
       } else {
-        nextSession = sessionRef.current ?? startSession(mode, maskRef.current);
+        nextSession = startSession(mode, maskRef.current);
+        isNewSession = true;
       }
 
-      const isNewSession = nextSession !== sessionRef.current;
       if (engine === 'grabcut' && (isNewSession || !nextSession.box)) {
         setSession(null);
         setStatus({
@@ -248,6 +255,10 @@ export function useSelection() {
           message: 'GrabCut: drag a box around the object first',
         });
         return;
+      }
+
+      if (isNewSession) {
+        pushHistory();
       }
 
       const updated = addPoint(nextSession, { x: p.x, y: p.y, positive: isPositive });
@@ -268,7 +279,7 @@ export function useSelection() {
         void runGrabCutSession(updated, false);
       }
     },
-    [engine, image, mode, runGrabCutSession, runSam, setSession],
+    [engine, image, mode, pushHistory, runGrabCutSession, runSam, setSession],
   );
 
   const handleBox = useCallback(
@@ -276,6 +287,7 @@ export function useSelection() {
       if (!image) return;
       const boxMode: CombineMode =
         mods.shift && mods.alt ? 'subtract' : mods.shift ? 'add' : mode;
+      pushHistory();
       const nextSession = setBox(startSession(boxMode, maskRef.current), box);
       setSession(nextSession);
 
@@ -285,7 +297,7 @@ export function useSelection() {
         void runGrabCutSession(nextSession, true);
       }
     },
-    [engine, image, mode, runGrabCutSession, runSam, setSession],
+    [engine, image, mode, pushHistory, runGrabCutSession, runSam, setSession],
   );
 
   const commit = useCallback(() => {
@@ -293,30 +305,37 @@ export function useSelection() {
     reqIdRef.current += 1;
     setSession(null);
     grabcutHintsRef.current = null;
-    if (status.kind === 'busy') {
-      setStatus({ kind: 'ready', device: engine === 'sam' ? deviceRef.current : undefined });
+    setStatus((prev) =>
+      prev.kind === 'busy'
+        ? { kind: 'ready', device: engine === 'sam' ? deviceRef.current : undefined }
+        : prev,
+    );
+  }, [engine, setSession]);
+
+  const commitIfActive = useCallback(() => {
+    if (sessionRef.current) {
+      commit();
     }
-  }, [engine, setSession, status.kind]);
+  }, [commit]);
 
   const cancel = useCallback(() => {
-    const cur = sessionRef.current;
-    if (!cur) return;
+    if (!sessionRef.current) return;
     reqIdRef.current += 1;
-    setMask(cur.baseMask);
+    cancelToHistory();
     setSession(null);
     grabcutHintsRef.current = null;
     setStatus({ kind: 'ready', device: engine === 'sam' ? deviceRef.current : undefined });
-  }, [engine, setMask, setSession]);
+  }, [cancelToHistory, engine, setSession]);
 
   const clear = useCallback(() => {
-    reqIdRef.current += 1;
-    setMask(null);
-    setSession(null);
-    grabcutHintsRef.current = null;
-    if (status.kind === 'busy') {
-      setStatus({ kind: 'ready', device: engine === 'sam' ? deviceRef.current : undefined });
+    if (sessionRef.current) {
+      commit();
     }
-  }, [engine, setMask, setSession, status.kind]);
+    if (useStore.getState().mask !== null) {
+      pushHistory();
+      setMask(null);
+    }
+  }, [commit, pushHistory, setMask]);
 
   // Enter = done, Esc = cancel
   useEffect(() => {
@@ -351,6 +370,7 @@ export function useSelection() {
     handleClick,
     handleBox,
     commit,
+    commitIfActive,
     cancel,
     clear,
     hasMask: mask !== null,

@@ -1,4 +1,4 @@
-import { paintDisc } from '../src/selection/grabcutHints';
+import { paintDisc, paintLine } from '../src/selection/grabcutHints';
 
 describe('paintDisc', () => {
   it('paints a 5-pixel cross for radius 1 at an interior point', () => {
@@ -21,5 +21,17 @@ describe('paintDisc', () => {
     expect(target[0]).toBe(255);
     expect(target[1]).toBe(255);
     expect(target[5]).toBe(255);
+  });
+});
+
+describe('paintLine', () => {
+  it('paints every pixel along a horizontal segment', () => {
+    const w = 10;
+    const h = 5;
+    const target = new Uint8Array(w * h);
+    paintLine(target, w, h, 0, 2, 9, 2, 1, 255);
+    for (let x = 0; x < w; x++) {
+      expect(target[2 * w + x]).toBe(255);
+    }
   });
 });

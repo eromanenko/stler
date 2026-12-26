@@ -1,7 +1,11 @@
 import { create } from 'zustand';
+import { createHistory, popWithoutRedo, pushState, redoState, undoState } from './history';
+import type { History } from './history';
 
 export type Step = 'upload' | 'select' | 'svg' | 'stl';
 export type SelectionEngine = 'sam' | 'grabcut';
+export type ActiveTool = 'select' | 'brush';
+export type BrushMode = 'add' | 'subtract';
 
 export interface LoadedImage {
   id: number;
@@ -15,15 +19,36 @@ export interface LoadedImage {
   imageData: ImageData;
 }
 
+function cloneMask(mask: Uint8Array | null): Uint8Array | null {
+  return mask ? new Uint8Array(mask) : null;
+}
+
+function clampBrushSize(size: number): number {
+  return Math.min(200, Math.max(1, Math.round(size)));
+}
+
 export interface AppState {
   step: Step;
   engine: SelectionEngine;
   image: LoadedImage | null;
   mask: Uint8Array | null;
+  maskVersion: number;
+  history: History<Uint8Array | null>;
+  tool: ActiveTool;
+  brushMode: BrushMode;
+  brushSize: number;
   setStep: (step: Step) => void;
   setEngine: (engine: SelectionEngine) => void;
   setImage: (img: LoadedImage | null) => void;
   setMask: (mask: Uint8Array | null) => void;
+  touchMask: () => void;
+  pushHistory: () => void;
+  undo: () => void;
+  redo: () => void;
+  cancelToHistory: () => void;
+  setTool: (tool: ActiveTool) => void;
+  setBrushMode: (mode: BrushMode) => void;
+  setBrushSize: (size: number) => void;
   reset: () => void;
 }
 
@@ -32,20 +57,76 @@ export const useStore = create<AppState>((set) => ({
   engine: 'sam',
   image: null,
   mask: null,
+  maskVersion: 0,
+  history: createHistory<Uint8Array | null>(30),
+  tool: 'select',
+  brushMode: 'add',
+  brushSize: 24,
   setStep: (step) => set({ step }),
   setEngine: (engine) => set({ engine }),
   setImage: (img) =>
     set({
       image: img,
       mask: null,
+      maskVersion: 0,
+      history: createHistory<Uint8Array | null>(30),
+      tool: 'select',
       step: img ? 'select' : 'upload',
     }),
-  setMask: (mask) => set({ mask }),
+  setMask: (mask) =>
+    set((state) => ({
+      mask,
+      maskVersion: state.maskVersion + 1,
+    })),
+  touchMask: () =>
+    set((state) => ({
+      maskVersion: state.maskVersion + 1,
+    })),
+  pushHistory: () =>
+    set((state) => ({
+      history: pushState(state.history, cloneMask(state.mask)),
+    })),
+  undo: () =>
+    set((state) => {
+      const result = undoState(state.history, cloneMask(state.mask));
+      if (!result) return state;
+      return {
+        history: result.history,
+        mask: result.value,
+        maskVersion: state.maskVersion + 1,
+      };
+    }),
+  redo: () =>
+    set((state) => {
+      const result = redoState(state.history, cloneMask(state.mask));
+      if (!result) return state;
+      return {
+        history: result.history,
+        mask: result.value,
+        maskVersion: state.maskVersion + 1,
+      };
+    }),
+  cancelToHistory: () =>
+    set((state) => {
+      const result = popWithoutRedo(state.history);
+      if (!result) return state;
+      return {
+        history: result.history,
+        mask: result.value,
+        maskVersion: state.maskVersion + 1,
+      };
+    }),
+  setTool: (tool) => set({ tool }),
+  setBrushMode: (brushMode) => set({ brushMode }),
+  setBrushSize: (size) => set({ brushSize: clampBrushSize(size) }),
   reset: () =>
     set((state) => ({
       engine: state.engine,
       image: null,
       mask: null,
+      maskVersion: 0,
+      history: createHistory<Uint8Array | null>(30),
+      tool: 'select',
       step: 'upload',
     })),
 }));
