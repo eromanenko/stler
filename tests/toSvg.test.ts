@@ -13,6 +13,17 @@ describe('toSvg', () => {
     expect(d.match(/Z/g)).toHaveLength(1);
   });
 
+  it('shifts coordinates by offsetX and offsetY when trimming empty space', () => {
+    const rect: Ring = [
+      { x: 10, y: 20 },
+      { x: 30, y: 20 },
+      { x: 30, y: 50 },
+      { x: 10, y: 50 },
+    ];
+    const d = ringsToPathData([rect], 1, 2, 10, 20);
+    expect(d).toBe('M0 0 L20 0 L20 30 L0 30 Z');
+  });
+
   it('joins multiple rings with a single Z per ring', () => {
     const r1: Ring = [
       { x: 0, y: 0 },

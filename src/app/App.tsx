@@ -1,8 +1,12 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import pkg from '../../package.json';
 import { StlStep } from '../mesh/StlStep';
 import { SelectStep } from '../selection/SelectStep';
 import { useStore } from '../state/store';
 import type { Step } from '../state/store';
+import { ChangelogModal } from '../ui/ChangelogModal';
+import { HelpModal } from '../ui/HelpModal';
+import { HelpIcon, MeepleLogo } from '../ui/Icons';
 import { UploadZone } from '../ui/UploadZone';
 import { SvgStep } from '../vector/SvgStep';
 
@@ -20,6 +24,9 @@ export default function App() {
   const maskVersion = useStore((state) => state.maskVersion);
   const setStep = useStore((state) => state.setStep);
   const reset = useStore((state) => state.reset);
+
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
 
   const hasMask = useMemo(() => {
     if (!mask || maskVersion < 0) return false;
@@ -47,13 +54,26 @@ export default function App() {
   return (
     <div className="app">
       <header className="header">
-        <h1>STLer</h1>
-        <nav aria-label="Workflow steps">
+        <div className="brand">
+          <MeepleLogo size={38} />
+          <h1>STLer</h1>
+          <button
+            type="button"
+            className="brand-version"
+            aria-label={`Version ${pkg.version} history`}
+            title="View version history"
+            onClick={() => setChangelogOpen(true)}
+          >
+            v{pkg.version}
+          </button>
+        </div>
+
+        <nav className="header-nav" aria-label="Workflow steps">
           <ol className="steps">
             {STEPS.map((item, index) => {
               const enabled = isStepEnabled(item.id);
               return (
-                <li key={item.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <li key={item.id}>
                   {index > 0 && (
                     <span className="step-arrow" aria-hidden="true">
                       →
@@ -66,14 +86,30 @@ export default function App() {
                     disabled={!enabled}
                     onClick={() => handleStepClick(item.id)}
                   >
-                    {item.label}
+                    <span className="step-num" aria-hidden="true">
+                      {index + 1}
+                    </span>
+                    <span>{item.label}</span>
                   </button>
                 </li>
               );
             })}
           </ol>
         </nav>
+
+        <div className="header-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Help & shortcuts"
+            title="Help & shortcuts"
+            onClick={() => setHelpOpen(true)}
+          >
+            <HelpIcon size={20} />
+          </button>
+        </div>
       </header>
+
       <main className="main">
         {!image ? (
           <UploadZone />
@@ -85,6 +121,9 @@ export default function App() {
           <SelectStep key={image.id} />
         )}
       </main>
+
+      {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
+      {changelogOpen && <ChangelogModal onClose={() => setChangelogOpen(false)} />}
     </div>
   );
 }

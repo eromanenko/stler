@@ -3,13 +3,23 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { isEditableTarget } from '../app/dom';
 import { useStore } from '../state/store';
 import type { BrushMode } from '../state/store';
-import { Toolbar } from '../ui/Toolbar';
-import type { Ring } from '../vector/types';
+import type { Pt, Ring } from '../vector/types';
+import { findNearestEdge, findNearestVertex } from '../vector/editRings';
+import type { EdgeHit, VertexHit } from '../vector/editRings';
 import { writeMaskToRgba } from './maskOverlay';
 import { normalizeBox } from './session';
 import type { Box, PromptPoint } from './session';
 import type { PointerMods } from './useSelection';
-import { fitView, pan, screenToImage, zoomAt } from './viewTransform';
+import {
+  computeBoundsFromMask,
+  computeBoundsFromRings,
+  computeScrollbar,
+  fitBounds,
+  fitView,
+  pan,
+  screenToImage,
+  zoomAt,
+} from './viewTransform';
 import type { Point, View } from './viewTransform';
 
 export interface CanvasOverlay {
@@ -22,6 +32,11 @@ export interface BrushCursorConfig {
   mode: BrushMode;
 }
 
+export interface VertexSelection {
+  ringIndex: number;
+  pointIndex: number;
+}
+
 export interface ImageCanvasProps {
   onImageClick?: (p: Point, mods: PointerMods) => void;
   onImageBox?: (box: Box, mods: PointerMods) => void;
@@ -30,14 +45,20 @@ export interface ImageCanvasProps {
   onBrushStart?: () => void;
   onBrushPaint?: (from: Point, to: Point, alt: boolean) => void;
   onBrushEnd?: () => void;
-  toolbarExtra?: ReactNode;
-  secondaryToolbar?: ReactNode;
   statusExtra?: ReactNode;
   vectorRings?: Ring[] | null;
+  controlRings?: Ring[] | null;
+  selectedVertex?: VertexSelection | null;
+  onVertexSelect?: (hit: VertexSelection | null) => void;
+  onVertexDragStart?: (ringIndex: number, pointIndex: number) => void;
+  onVertexDrag?: (ringIndex: number, pointIndex: number, pos: Pt) => void;
+  onVertexDragEnd?: () => void;
+  onVertexInsert?: (ringIndex: number, insertIndex: number, pos: Pt) => void;
+  onVertexRemove?: (ringIndex: number, pointIndex: number) => void;
   showMask?: boolean;
 }
 
-const DEFAULT_MASK_COLOR = [47, 111, 235] as const;
+const DEFAULT_MASK_COLOR = [59, 130, 246] as const;
 const DRAG_THRESHOLD_PX = 4;
 
 function clampToImage(p: Point, width: number, height: number): Point {
@@ -55,16 +76,22 @@ export function ImageCanvas({
   onBrushStart,
   onBrushPaint,
   onBrushEnd,
-  toolbarExtra,
-  secondaryToolbar,
   statusExtra,
   vectorRings,
+  controlRings,
+  selectedVertex,
+  onVertexSelect,
+  onVertexDragStart,
+  onVertexDrag,
+  onVertexDragEnd,
+  onVertexInsert,
+  onVertexRemove,
   showMask = true,
 }: ImageCanvasProps) {
   const image = useStore((state) => state.image);
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
-  const reset = useStore((state) => state.reset);
+  const maskOpacity = useStore((state) => state.maskOpacity);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -81,7 +108,13 @@ export function ImageCanvas({
     isBox: boolean;
   } | null>(null);
   const brushStrokeRef = useRef<{ pointerId: number; lastImg: Point } | null>(null);
+  const vertexDragRef = useRef<{
+    pointerId: number;
+    ringIndex: number;
+    pointIndex: number;
+  } | null>(null);
   const onBrushEndRef = useRef(onBrushEnd);
+  const onVertexDragEndRef = useRef(onVertexDragEnd);
   const maskOverlayRef = useRef<{
     canvas: HTMLCanvasElement;
     ctx: CanvasRenderingContext2D;
@@ -96,13 +129,21 @@ export function ImageCanvas({
     onBrushEndRef.current = onBrushEnd;
   }, [onBrushEnd]);
 
+  useEffect(() => {
+    onVertexDragEndRef.current = onVertexDragEnd;
+  }, [onVertexDragEnd]);
+
   const [view, setView] = useState<View>({ scale: 1, offsetX: 0, offsetY: 0 });
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [spacePressed, setSpacePressed] = useState(false);
   const [altHeld, setAltHeld] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
+  const [isDraggingVertex, setIsDraggingVertex] = useState(false);
   const [cursorImgPos, setCursorImgPos] = useState<Point | null>(null);
   const [dragBox, setDragBox] = useState<Box | null>(null);
+  const [hoveredVertex, setHoveredVertex] = useState<VertexHit | null>(null);
+  const [hoveredEdge, setHoveredEdge] = useState<EdgeHit | null>(null);
 
   const applyView = useCallback((next: View) => {
     viewRef.current = next;
@@ -113,9 +154,34 @@ export function ImageCanvas({
     if (!image) return;
     const { width, height } = containerSizeRef.current;
     if (width <= 0 || height <= 0) return;
-    applyView(fitView(image.width, image.height, width, height));
+    applyView(fitView(image.width, image.height, width, height, 48));
     hasFittedRef.current = true;
   }, [applyView, image]);
+
+  const fitSelection = useCallback(() => {
+    if (!image) return;
+    const { width, height } = containerSizeRef.current;
+    if (width <= 0 || height <= 0) return;
+    const bounds =
+      vectorRings && vectorRings.length > 0
+        ? computeBoundsFromRings(vectorRings)
+        : mask
+          ? computeBoundsFromMask(mask, image.width, image.height)
+          : null;
+    if (!bounds) {
+      fitToContainer();
+      return;
+    }
+    applyView(fitBounds(bounds, width, height, 48));
+  }, [applyView, fitToContainer, image, mask, vectorRings]);
+
+  const scrollbarDragRef = useRef<{
+    axis: 'x' | 'y';
+    pointerId: number;
+    lastPos: number;
+    trackSize: number;
+    span: number;
+  } | null>(null);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -143,7 +209,7 @@ export function ImageCanvas({
     ctx.imageSmoothingEnabled = currentView.scale < 2;
     ctx.drawImage(image.canvas, 0, 0);
 
-    if (showMask && mask) {
+    if (showMask && mask && maskOpacity > 0) {
       let overlayState = maskOverlayRef.current;
       if (
         !overlayState ||
@@ -177,13 +243,16 @@ export function ImageCanvas({
             image.height,
             DEFAULT_MASK_COLOR,
             overlayState.imageData.data,
-            110,
+            255,
           );
           overlayState.ctx.putImageData(overlayState.imageData, 0, 0);
           overlayState.mask = mask;
           overlayState.version = maskVersion;
         }
+        ctx.save();
+        ctx.globalAlpha = maskOpacity;
         ctx.drawImage(overlayState.canvas, 0, 0);
+        ctx.restore();
       }
     }
 
@@ -198,11 +267,60 @@ export function ImageCanvas({
         }
         ctx.closePath();
       }
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.25)';
+      ctx.fillStyle = 'rgba(245, 188, 51, 0.25)';
       ctx.fill('evenodd');
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 1.5 / currentView.scale;
+      ctx.strokeStyle = '#f5bc33';
+      ctx.lineWidth = 2 / currentView.scale;
       ctx.stroke();
+      ctx.restore();
+    }
+
+    if (controlRings && controlRings.length > 0) {
+      const scale = currentView.scale;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+      ctx.lineWidth = 1 / scale;
+      ctx.setLineDash([4 / scale, 4 / scale]);
+      ctx.beginPath();
+      for (const ring of controlRings) {
+        if (ring.length < 2) continue;
+        ctx.moveTo(ring[0].x, ring[0].y);
+        for (let i = 1; i < ring.length; i++) {
+          ctx.lineTo(ring[i].x, ring[i].y);
+        }
+        ctx.closePath();
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (let ri = 0; ri < controlRings.length; ri++) {
+        const ring = controlRings[ri];
+        for (let pi = 0; pi < ring.length; pi++) {
+          const pt = ring[pi];
+          const isSelected =
+            selectedVertex?.ringIndex === ri && selectedVertex?.pointIndex === pi;
+          const isHovered =
+            hoveredVertex?.ringIndex === ri && hoveredVertex?.pointIndex === pi;
+          const radius = (isSelected || isHovered ? 6 : 4.5) / scale;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = isSelected ? '#38bdf8' : isHovered ? '#f5bc33' : '#ffffff';
+          ctx.fill();
+          ctx.lineWidth = 1.5 / scale;
+          ctx.strokeStyle = isSelected ? '#ffffff' : '#2b170a';
+          ctx.stroke();
+        }
+      }
+
+      if (!hoveredVertex && hoveredEdge && !isDraggingVertex) {
+        ctx.beginPath();
+        ctx.arc(hoveredEdge.point.x, hoveredEdge.point.y, 4.5 / scale, 0, Math.PI * 2);
+        ctx.fillStyle = '#22c55e';
+        ctx.fill();
+        ctx.lineWidth = 1.5 / scale;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -217,7 +335,7 @@ export function ImageCanvas({
       const w = activeBox.x2 - activeBox.x1;
       const h = activeBox.y2 - activeBox.y1;
       ctx.save();
-      ctx.strokeStyle = '#60a5fa';
+      ctx.strokeStyle = '#f5bc33';
       ctx.lineWidth = 2 / currentView.scale;
       ctx.setLineDash([6 / currentView.scale, 4 / currentView.scale]);
       ctx.strokeRect(x, y, w, h);
@@ -266,26 +384,30 @@ export function ImageCanvas({
   }, [
     altHeld,
     brush,
+    controlRings,
     cursorImgPos,
     dragBox,
+    hoveredEdge,
+    hoveredVertex,
     image,
+    isDraggingVertex,
     isHovering,
     isPanning,
     mask,
+    maskOpacity,
     maskVersion,
     overlay,
+    selectedVertex,
     showMask,
     spacePressed,
     vectorRings,
   ]);
 
-  // Fit whenever a new image loads
   useEffect(() => {
     hasFittedRef.current = false;
     fitToContainer();
   }, [image, fitToContainer]);
 
-  // Resize canvas to container using ResizeObserver
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
@@ -293,6 +415,7 @@ export function ImageCanvas({
 
     const updateSize = (width: number, height: number) => {
       containerSizeRef.current = { width, height };
+      setContainerSize({ width, height });
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.max(1, Math.round(width * dpr));
       canvas.height = Math.max(1, Math.round(height * dpr));
@@ -316,12 +439,10 @@ export function ImageCanvas({
     return () => observer.disconnect();
   }, [draw, fitToContainer]);
 
-  // Redraw when view, overlay, cursor, or drag box changes
   useEffect(() => {
     draw();
   }, [draw, view]);
 
-  // Track Space key for panning, Alt for brush invert / menu prevention
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === 'Space' && !isEditableTarget(event.target)) {
@@ -352,6 +473,11 @@ export function ImageCanvas({
         brushStrokeRef.current = null;
         onBrushEndRef.current?.();
       }
+      if (vertexDragRef.current !== null) {
+        vertexDragRef.current = null;
+        setIsDraggingVertex(false);
+        onVertexDragEndRef.current?.();
+      }
       setIsPanning(false);
       setDragBox(null);
     };
@@ -366,7 +492,6 @@ export function ImageCanvas({
     };
   }, []);
 
-  // Wheel zoom (non-passive so preventDefault works)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -398,6 +523,73 @@ export function ImageCanvas({
 
     const shouldPan = event.button === 1 || (event.button === 0 && spacePressed);
     if (shouldPan) {
+      event.preventDefault();
+      panStateRef.current = {
+        pointerId: event.pointerId,
+        lastX: event.clientX,
+        lastY: event.clientY,
+      };
+      setIsPanning(true);
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+
+    if (event.button === 0 && controlRings) {
+      const rect = canvas.getBoundingClientRect();
+      const imgPt = screenToImage(
+        viewRef.current,
+        event.clientX - rect.left,
+        event.clientY - rect.top,
+      );
+      const hitRadius = 10 / viewRef.current.scale;
+      const vHit = findNearestVertex(controlRings, imgPt, hitRadius);
+      if (vHit) {
+        if (event.altKey) {
+          onVertexRemove?.(vHit.ringIndex, vHit.pointIndex);
+          setHoveredVertex(null);
+          return;
+        }
+        onVertexSelect?.({ ringIndex: vHit.ringIndex, pointIndex: vHit.pointIndex });
+        onVertexDragStart?.(vHit.ringIndex, vHit.pointIndex);
+        vertexDragRef.current = {
+          pointerId: event.pointerId,
+          ringIndex: vHit.ringIndex,
+          pointIndex: vHit.pointIndex,
+        };
+        setIsDraggingVertex(true);
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+
+      if (!event.altKey) {
+        const eHit = findNearestEdge(controlRings, imgPt, hitRadius);
+        if (eHit) {
+          onVertexInsert?.(eHit.ringIndex, eHit.insertIndex, eHit.point);
+          onVertexSelect?.({ ringIndex: eHit.ringIndex, pointIndex: eHit.insertIndex });
+          vertexDragRef.current = {
+            pointerId: event.pointerId,
+            ringIndex: eHit.ringIndex,
+            pointIndex: eHit.insertIndex,
+          };
+          setIsDraggingVertex(true);
+          setHoveredEdge(null);
+          canvas.setPointerCapture(event.pointerId);
+          return;
+        }
+      }
+
+      onVertexSelect?.(null);
+      panStateRef.current = {
+        pointerId: event.pointerId,
+        lastX: event.clientX,
+        lastY: event.clientY,
+      };
+      setIsPanning(true);
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+
+    if (event.button === 0 && !brush && !onImageClick && !onImageBox) {
       event.preventDefault();
       panStateRef.current = {
         pointerId: event.pointerId,
@@ -456,6 +648,14 @@ export function ImageCanvas({
     const screenPt = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     const imgPt = screenToImage(viewRef.current, screenPt.x, screenPt.y);
 
+    if (vertexDragRef.current && vertexDragRef.current.pointerId === event.pointerId) {
+      const vd = vertexDragRef.current;
+      const clamped = clampToImage(imgPt, image.width, image.height);
+      setCursorImgPos(clamped);
+      onVertexDrag?.(vd.ringIndex, vd.pointIndex, clamped);
+      return;
+    }
+
     if (brushStrokeRef.current && brushStrokeRef.current.pointerId === event.pointerId) {
       const prev = brushStrokeRef.current.lastImg;
       brushStrokeRef.current.lastImg = imgPt;
@@ -477,6 +677,16 @@ export function ImageCanvas({
       }
     }
 
+    if (controlRings && !spacePressed) {
+      const hitRadius = 10 / viewRef.current.scale;
+      const vHit = findNearestVertex(controlRings, imgPt, hitRadius);
+      setHoveredVertex(vHit);
+      setHoveredEdge(vHit ? null : findNearestEdge(controlRings, imgPt, hitRadius));
+    } else if (hoveredVertex || hoveredEdge) {
+      setHoveredVertex(null);
+      setHoveredEdge(null);
+    }
+
     if (brush) {
       setCursorImgPos(imgPt);
     } else if (imgPt.x >= 0 && imgPt.y >= 0 && imgPt.x < image.width && imgPt.y < image.height) {
@@ -496,6 +706,16 @@ export function ImageCanvas({
       }
       panStateRef.current = null;
       setIsPanning(false);
+      return;
+    }
+
+    if (vertexDragRef.current && vertexDragRef.current.pointerId === event.pointerId) {
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      vertexDragRef.current = null;
+      setIsDraggingVertex(false);
+      onVertexDragEnd?.();
       return;
     }
 
@@ -547,6 +767,11 @@ export function ImageCanvas({
       panStateRef.current = null;
       setIsPanning(false);
     }
+    if (vertexDragRef.current?.pointerId === event.pointerId) {
+      vertexDragRef.current = null;
+      setIsDraggingVertex(false);
+      onVertexDragEnd?.();
+    }
     if (brushStrokeRef.current?.pointerId === event.pointerId) {
       brushStrokeRef.current = null;
       onBrushEnd?.();
@@ -557,16 +782,90 @@ export function ImageCanvas({
     }
   };
 
+  const onContextMenu = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas || !controlRings) return;
+    const rect = canvas.getBoundingClientRect();
+    const imgPt = screenToImage(
+      viewRef.current,
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+    );
+    const hitRadius = 10 / viewRef.current.scale;
+    const vHit = findNearestVertex(controlRings, imgPt, hitRadius);
+    if (vHit) {
+      event.preventDefault();
+      onVertexRemove?.(vHit.ringIndex, vHit.pointIndex);
+      setHoveredVertex(null);
+    }
+  };
+
+  const startScrollbarDrag = (
+    axis: 'x' | 'y',
+    span: number,
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const track = event.currentTarget.parentElement;
+    const trackSize = track
+      ? axis === 'x'
+        ? track.clientWidth
+        : track.clientHeight
+      : 1;
+    scrollbarDragRef.current = {
+      axis,
+      pointerId: event.pointerId,
+      lastPos: axis === 'x' ? event.clientX : event.clientY,
+      trackSize: Math.max(1, trackSize),
+      span,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const moveScrollbarDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = scrollbarDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const currentPos = drag.axis === 'x' ? event.clientX : event.clientY;
+    const delta = currentPos - drag.lastPos;
+    drag.lastPos = currentPos;
+    const shift = -(delta / drag.trackSize) * drag.span;
+    applyView(drag.axis === 'x' ? pan(viewRef.current, shift, 0) : pan(viewRef.current, 0, shift));
+  };
+
+  const endScrollbarDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = scrollbarDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    scrollbarDragRef.current = null;
+  };
+
   if (!image) return null;
 
   const isScaled = image.width !== image.originalWidth || image.height !== image.originalHeight;
+  const canFitSelection = Boolean((vectorRings && vectorRings.length > 0) || mask !== null);
+  const hBar = computeScrollbar(image.width, containerSize.width, view.offsetX, view.scale);
+  const vBar = computeScrollbar(image.height, containerSize.height, view.offsetY, view.scale);
+  const defaultPan = !brush && !onImageClick && !onImageBox;
   const cursorStyle = isPanning
     ? 'grabbing'
     : spacePressed
       ? 'grab'
-      : brush
-        ? 'none'
-        : 'crosshair';
+      : controlRings
+        ? isDraggingVertex
+          ? 'grabbing'
+          : hoveredVertex
+            ? 'pointer'
+            : hoveredEdge
+              ? 'copy'
+              : 'grab'
+        : defaultPan
+          ? 'grab'
+          : brush
+            ? 'none'
+            : 'crosshair';
   const showCoords =
     cursorImgPos !== null &&
     cursorImgPos.x >= 0 &&
@@ -576,14 +875,23 @@ export function ImageCanvas({
 
   return (
     <section className="workspace" aria-label="Image workspace">
-      <Toolbar
-        onFit={fitToContainer}
-        onZoomIn={() => zoomCenter(1.25)}
-        onZoomOut={() => zoomCenter(0.8)}
-        onNewImage={reset}
-        extra={toolbarExtra}
-      />
-      {secondaryToolbar}
+      <div className="viewport-overlay-controls" role="toolbar" aria-label="Canvas controls">
+        <button type="button" className="btn btn-pill btn-sm" onClick={fitToContainer}>
+          Fit
+        </button>
+        {canFitSelection && (
+          <button type="button" className="btn btn-pill btn-sm" onClick={fitSelection}>
+            Fit selection
+          </button>
+        )}
+        <button type="button" className="btn btn-pill btn-sm" onClick={() => zoomCenter(1.25)}>
+          Zoom in
+        </button>
+        <button type="button" className="btn btn-pill btn-sm" onClick={() => zoomCenter(0.8)}>
+          Zoom out
+        </button>
+      </div>
+
       <div ref={containerRef} className="canvas-container">
         <canvas
           ref={canvasRef}
@@ -601,14 +909,56 @@ export function ImageCanvas({
             hoveredRef.current = false;
             setIsHovering(false);
             setCursorImgPos(null);
+            setHoveredVertex(null);
+            setHoveredEdge(null);
           }}
+          onContextMenu={onContextMenu}
           onDoubleClick={fitToContainer}
         />
+
+        {hBar.visible && (
+          <div
+            className={vBar.visible ? 'canvas-scrollbar horizontal with-corner' : 'canvas-scrollbar horizontal'}
+            aria-hidden="true"
+          >
+            <div
+              className="canvas-scrollbar-thumb"
+              style={{
+                left: `${hBar.posRatio * 100}%`,
+                width: `${hBar.thumbRatio * 100}%`,
+              }}
+              onPointerDown={(e) => startScrollbarDrag('x', hBar.span, e)}
+              onPointerMove={moveScrollbarDrag}
+              onPointerUp={endScrollbarDrag}
+              onPointerCancel={endScrollbarDrag}
+            />
+          </div>
+        )}
+
+        {vBar.visible && (
+          <div
+            className={hBar.visible ? 'canvas-scrollbar vertical with-corner' : 'canvas-scrollbar vertical'}
+            aria-hidden="true"
+          >
+            <div
+              className="canvas-scrollbar-thumb"
+              style={{
+                top: `${vBar.posRatio * 100}%`,
+                height: `${vBar.thumbRatio * 100}%`,
+              }}
+              onPointerDown={(e) => startScrollbarDrag('y', vBar.span, e)}
+              onPointerMove={moveScrollbarDrag}
+              onPointerUp={endScrollbarDrag}
+              onPointerCancel={endScrollbarDrag}
+            />
+          </div>
+        )}
       </div>
+
       <div className="status-bar">
         <span>
           Size: {image.width}×{image.height}
-          {isScaled ? ` (original ${image.originalWidth}×${image.originalHeight})` : ''}
+          {isScaled ? ` (orig ${image.originalWidth}×${image.originalHeight})` : ''}
         </span>
         <span>Zoom: {Math.round(view.scale * 100)}%</span>
         <span>

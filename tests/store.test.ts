@@ -104,4 +104,39 @@ describe('useStore', () => {
       thicknessMm: 6.5,
     });
   });
+
+  it('defaults maskOpacity to 0.45 and clamps updates to [0, 1]', () => {
+    expect(useStore.getState().maskOpacity).toBe(0.45);
+
+    useStore.getState().setMaskOpacity(0.8);
+    expect(useStore.getState().maskOpacity).toBe(0.8);
+
+    useStore.getState().setMaskOpacity(1.5);
+    expect(useStore.getState().maskOpacity).toBe(1);
+
+    useStore.getState().setMaskOpacity(-0.2);
+    expect(useStore.getState().maskOpacity).toBe(0);
+  });
+
+  it('preserves editedControlRings on smoothing change and clears on epsilon or setMask', () => {
+    const rings = [
+      [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 10, y: 10 },
+      ],
+    ];
+    useStore.getState().setEditedControlRings(rings);
+    expect(useStore.getState().editedControlRings).toEqual(rings);
+
+    useStore.getState().setVectorSettings({ smoothing: 4 });
+    expect(useStore.getState().editedControlRings).toEqual(rings);
+
+    useStore.getState().setVectorSettings({ epsilon: 2 });
+    expect(useStore.getState().editedControlRings).toBeNull();
+
+    useStore.getState().setEditedControlRings(rings);
+    useStore.getState().setMask(new Uint8Array([255]));
+    expect(useStore.getState().editedControlRings).toBeNull();
+  });
 });

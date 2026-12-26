@@ -3,6 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import { Component, useRef, useState } from 'react';
 import type { ComponentRef, ErrorInfo, ReactNode } from 'react';
 import type * as THREE from 'three';
+import { EyeIcon, WireframeIcon } from '../ui/Icons';
 import { computeCameraFraming } from './camera';
 
 export interface ViewerProps {
@@ -57,28 +58,28 @@ export function Viewer({ geometry, widthMm, heightMm, thicknessMm }: ViewerProps
           camera={{ position: framing.position, fov: 40, near: 0.1, far: framing.far }}
           dpr={[1, 2]}
         >
-          <color attach="background" args={['#12151d']} />
-          <ambientLight intensity={0.6} />
-          <directionalLight position={[60, 100, 80]} intensity={1.1} />
+          <color attach="background" args={['#171a22']} />
+          <ambientLight intensity={0.65} />
+          <directionalLight position={[60, 100, 80]} intensity={1.15} />
           <directionalLight position={[-60, -40, -60]} intensity={0.45} />
           <Grid
             position={[0, -0.02, 0]}
             args={[200, 200]}
             cellSize={1}
             cellThickness={0.5}
-            cellColor="#2b3242"
+            cellColor="#2c3240"
             sectionSize={10}
             sectionThickness={1}
-            sectionColor="#475569"
+            sectionColor="#4c5568"
             fadeDistance={framing.fadeDistance}
             fadeStrength={1.5}
             infiniteGrid
           />
           <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]}>
             <meshStandardMaterial
-              color="#3b82f6"
-              roughness={0.45}
-              metalness={0.08}
+              color="#2563eb"
+              roughness={0.38}
+              metalness={0.05}
               wireframe={wireframe}
             />
           </mesh>
@@ -92,17 +93,19 @@ export function Viewer({ geometry, widthMm, heightMm, thicknessMm }: ViewerProps
         </Canvas>
       </ViewerErrorBoundary>
 
-      <div className="viewer-overlay-controls">
+      <div className="viewport-overlay-controls">
         <button
           type="button"
-          className={wireframe ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
+          className={wireframe ? 'btn btn-pill btn-sm active' : 'btn btn-pill btn-sm'}
           aria-pressed={wireframe}
           onClick={() => setWireframe((prev) => !prev)}
         >
-          Wireframe
+          <WireframeIcon size={15} />
+          <span>Wireframe</span>
         </button>
-        <button type="button" className="btn btn-sm" onClick={handleResetView}>
-          Reset view
+        <button type="button" className="btn btn-pill btn-sm" onClick={handleResetView}>
+          <EyeIcon size={15} />
+          <span>Reset view</span>
         </button>
       </div>
 

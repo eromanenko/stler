@@ -5,8 +5,8 @@ export interface ExampleImage {
 
 export const EXAMPLES: ExampleImage[] = [
   { file: 'meeples-colors.jpg', label: 'Meeples' },
-  { file: 'meeple-green-photo.jpg', label: 'Green photo' },
-  { file: 'pawns.jpg', label: 'Pawns' },
+  { file: 'shapes.jpg', label: 'Shapes' },
+  { file: 'colors.webp', label: 'Pawns' },
   { file: 'meeple-blue-icon.jpg', label: 'Blue icon' },
   { file: 'meeple-red-icon.jpg', label: 'Red icon' },
   { file: 'meeple-stickers.jpg', label: 'Stickers' },

@@ -2,7 +2,15 @@ import { Suspense, lazy, useEffect, useMemo, useRef } from 'react';
 import { downloadBinary, downloadText } from '../app/download';
 import { useDebouncedValue } from '../app/useDebouncedValue';
 import { useStore } from '../state/store';
-import { vectorizeMask } from '../vector/vectorize';
+import {
+  CheckCircleIcon,
+  CubeIcon,
+  DownloadIcon,
+  RefreshIcon,
+  WaterDropIcon,
+} from '../ui/Icons';
+import { MascotCallout } from '../ui/MascotCallout';
+import { buildVectorFromControlRings, vectorizeMask } from '../vector/vectorize';
 import { geometryToBinaryStl } from './exportStl';
 import { extrudeSvg } from './extrude';
 import { checkGeometry } from './meshChecks';
@@ -14,6 +22,7 @@ export function StlStep() {
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
   const vectorSettings = useStore((state) => state.vectorSettings);
+  const editedControlRings = useStore((state) => state.editedControlRings);
   const stlSettings = useStore((state) => state.stlSettings);
   const setStlSettings = useStore((state) => state.setStlSettings);
   const setStep = useStore((state) => state.setStep);
@@ -22,8 +31,18 @@ export function StlStep() {
   const debouncedStl = useDebouncedValue(stlSettings, 80);
 
   const svgResult = useMemo(() => {
-    if (!image || !mask || maskVersion < 0) return null;
+    if (!image) return null;
     const outputScale = image.scale > 0 ? 1 / image.scale : 1;
+    if (editedControlRings) {
+      return buildVectorFromControlRings(
+        editedControlRings,
+        image.width,
+        image.height,
+        vectorSettings.smoothing,
+        outputScale,
+      );
+    }
+    if (!mask || maskVersion < 0) return null;
     return vectorizeMask(
       mask,
       image.width,
@@ -34,7 +53,14 @@ export function StlStep() {
       },
       outputScale,
     );
-  }, [image, mask, maskVersion, vectorSettings.epsilon, vectorSettings.smoothing]);
+  }, [
+    image,
+    mask,
+    maskVersion,
+    editedControlRings,
+    vectorSettings.epsilon,
+    vectorSettings.smoothing,
+  ]);
 
   const extrudeOutcome = useMemo(() => {
     if (!svgResult || svgResult.stats.contours === 0) {
@@ -110,100 +136,103 @@ export function StlStep() {
   };
 
   return (
-    <section className="stl-step" aria-label="STL extrusion workspace">
-      <div className="stl-panel" role="toolbar" aria-label="STL settings">
-        <div className="stl-inputs">
-          <label className="stl-input-label" htmlFor="stl-width-mm">
-            <span>Width (mm)</span>
-            <input
-              id="stl-width-mm"
-              name="widthMm"
-              type="number"
-              min={1}
-              max={500}
-              step={0.5}
-              aria-label="Width (mm)"
-              value={widthValue}
-              onChange={(e) => handleSizeChange('width', e.target.value)}
-            />
-          </label>
-          <label className="stl-input-label" htmlFor="stl-height-mm">
-            <span>Height (mm)</span>
-            <input
-              id="stl-height-mm"
-              name="heightMm"
-              type="number"
-              min={1}
-              max={500}
-              step={0.5}
-              aria-label="Height (mm)"
-              value={heightValue}
-              onChange={(e) => handleSizeChange('height', e.target.value)}
-            />
-          </label>
-          <label className="stl-input-label" htmlFor="stl-thickness-mm">
-            <span>Thickness (mm)</span>
-            <input
-              id="stl-thickness-mm"
-              name="thicknessMm"
-              type="number"
-              min={0.4}
-              max={200}
-              step={0.1}
-              aria-label="Thickness (mm)"
-              value={stlSettings.thicknessMm}
-              onChange={(e) => handleThicknessChange(e.target.value)}
-            />
-          </label>
-        </div>
+    <section className="studio-layout" aria-label="STL extrusion workspace">
+      <aside className="parchment-card" aria-label="STL settings">
+        <h2 className="card-title">
+          <CubeIcon size={18} />
+          <span>Model size (mm)</span>
+        </h2>
 
-        <div className="toolbar-group vector-actions">
-          <button type="button" className="btn" onClick={() => setStep('svg')}>
-            ← Back to SVG
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={!svgResult || svgResult.stats.contours === 0}
-            onClick={handleDownloadSvg}
-          >
-            Download SVG
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!extruded}
-            onClick={handleDownloadStl}
-          >
-            Download STL
-          </button>
-          <button type="button" className="btn" onClick={reset}>
-            New image
-          </button>
-        </div>
-      </div>
+        <label className="field-row" htmlFor="stl-width-mm">
+          <span>Width</span>
+          <input
+            id="stl-width-mm"
+            name="widthMm"
+            type="number"
+            min={1}
+            max={500}
+            step={0.5}
+            aria-label="Width (mm)"
+            value={widthValue}
+            onChange={(e) => handleSizeChange('width', e.target.value)}
+          />
+        </label>
 
-      {extruded && report && (
-        <div className="stl-metrics-bar">
-          <span>
-            Dimensions:{' '}
-            <strong>
-              {extruded.widthMm.toFixed(1)} × {extruded.heightMm.toFixed(1)} ×{' '}
-              {extruded.thicknessMm.toFixed(1)} mm
-            </strong>
-          </span>
-          <span>
-            Triangles: <strong>{report.triangleCount.toLocaleString()}</strong>
-          </span>
-          <span className={report.valid ? 'badge badge-ok' : 'badge badge-warn'}>
-            {report.watertight && !report.hasNaN
-              ? 'Watertight ✓'
-              : `Check failed (open: ${report.openEdges}, non-manifold: ${report.nonManifoldEdges}${report.hasNaN ? ', NaN' : ''})`}
-          </span>
-        </div>
-      )}
+        <label className="field-row" htmlFor="stl-height-mm">
+          <span>Height</span>
+          <input
+            id="stl-height-mm"
+            name="heightMm"
+            type="number"
+            min={1}
+            max={500}
+            step={0.5}
+            aria-label="Height (mm)"
+            value={heightValue}
+            onChange={(e) => handleSizeChange('height', e.target.value)}
+          />
+        </label>
 
-      <div className="viewer-shell">
+        <label className="field-row" htmlFor="stl-thickness-mm">
+          <span>Thickness</span>
+          <input
+            id="stl-thickness-mm"
+            name="thicknessMm"
+            type="number"
+            min={0.4}
+            max={200}
+            step={0.1}
+            aria-label="Thickness (mm)"
+            value={stlSettings.thicknessMm}
+            onChange={(e) => handleThicknessChange(e.target.value)}
+          />
+        </label>
+
+        <hr className="card-divider" />
+
+        <details className="details-block">
+          <summary>Advanced options</summary>
+          <div className="metric-list">
+            <span>Base rests flat at Z = 0</span>
+            <span>Aspect ratio stays locked</span>
+            <button type="button" className="btn btn-parchment btn-sm" onClick={() => setStep('svg')}>
+              ← Edit vector outline
+            </button>
+          </div>
+        </details>
+
+        {extruded && report && (
+          <>
+            <div className="metric-list">
+              <span>
+                Dimensions:{' '}
+                <strong>
+                  {extruded.widthMm.toFixed(1)} × {extruded.heightMm.toFixed(1)} ×{' '}
+                  {extruded.thicknessMm.toFixed(1)} mm
+                </strong>
+              </span>
+              <span>
+                Triangles: <strong>{report.triangleCount.toLocaleString()}</strong>
+              </span>
+            </div>
+
+            {report.watertight && !report.hasNaN ? (
+              <span className="badge-watertight">
+                <WaterDropIcon size={14} />
+                <span>Watertight</span>
+                <CheckCircleIcon size={16} />
+              </span>
+            ) : (
+              <span className="badge-warn">
+                Check failed (open: {report.openEdges}, non-manifold: {report.nonManifoldEdges}
+                {report.hasNaN ? ', NaN' : ''})
+              </span>
+            )}
+          </>
+        )}
+      </aside>
+
+      <div className="viewport-frame">
         {error ? (
           <div className="viewer-fallback" role="alert">
             <p className="upload-error">{error}</p>
@@ -220,9 +249,34 @@ export function StlStep() {
         ) : null}
       </div>
 
-      <p className="hint-line">
-        Width and height stay aspect-locked · Binary STL uses millimeters with base resting at Z = 0
-      </p>
+      <aside className="action-rail" aria-label="STL export actions">
+        <button
+          type="button"
+          className="btn btn-cream btn-block"
+          disabled={!extruded}
+          onClick={handleDownloadStl}
+        >
+          <CubeIcon size={18} />
+          <span>Download STL</span>
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-espresso btn-block"
+          disabled={!svgResult || svgResult.stats.contours === 0}
+          onClick={handleDownloadSvg}
+        >
+          <DownloadIcon size={18} />
+          <span>Download SVG</span>
+        </button>
+
+        <button type="button" className="btn btn-wood btn-block" onClick={reset}>
+          <RefreshIcon size={16} />
+          <span>New image</span>
+        </button>
+
+        <MascotCallout message="Ready to slice! Drag to orbit your model." />
+      </aside>
     </section>
   );
 }

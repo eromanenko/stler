@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { useStore } from '../state/store';
-import { RefinePanel } from '../ui/RefinePanel';
-import { SelectionControls, SelectionStatusText } from '../ui/SelectionControls';
+import { RedoIcon, RefreshIcon, SparklesIcon, UndoIcon } from '../ui/Icons';
+import { MascotCallout } from '../ui/MascotCallout';
+import { SelectionStatusText } from '../ui/SelectionControls';
 import { ImageCanvas } from './ImageCanvas';
 import { useRefine } from './useRefine';
 import { useSelection } from './useSelection';
@@ -9,7 +10,10 @@ import { useSelection } from './useSelection';
 export function SelectStep() {
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
+  const maskOpacity = useStore((state) => state.maskOpacity);
+  const setMaskOpacity = useStore((state) => state.setMaskOpacity);
   const setStep = useStore((state) => state.setStep);
+  const reset = useStore((state) => state.reset);
 
   const selection = useSelection();
   const refine = useRefine({ commitIfActive: selection.commitIfActive });
@@ -35,73 +39,280 @@ export function SelectStep() {
   };
 
   return (
-    <div className="select-step">
-      <ImageCanvas
-        onImageClick={isBrush ? undefined : selection.handleClick}
-        onImageBox={isBrush ? undefined : selection.handleBox}
-        overlay={isBrush ? undefined : overlay}
-        brush={isBrush ? { size: refine.brushSize, mode: refine.brushMode } : null}
-        onBrushStart={refine.beginStroke}
-        onBrushPaint={refine.paintSegment}
-        onBrushEnd={refine.endStroke}
-        toolbarExtra={
-          <SelectionControls
-            engine={selection.engine}
-            onEngineChange={selection.setEngine}
-            mode={selection.mode}
-            onModeChange={selection.setMode}
-            hasSession={selection.session !== null}
-            hasMask={selection.hasMask}
-            onDone={selection.commit}
-            onCancel={selection.cancel}
-            onClear={selection.clear}
+    <div className="studio-layout">
+      <aside className="parchment-card" aria-label="Selection settings">
+        <h2 className="card-title">
+          <SparklesIcon size={18} />
+          <span>Select Shape</span>
+        </h2>
+
+        <div className="card-section">
+          <span className="card-label">Engine</span>
+          <div className="segmented" role="group" aria-label="Selection engine">
+            <button
+              type="button"
+              className={selection.engine === 'sam' ? 'seg-btn active' : 'seg-btn'}
+              aria-pressed={selection.engine === 'sam'}
+              onClick={() => selection.setEngine('sam')}
+            >
+              Object (AI)
+            </button>
+            <button
+              type="button"
+              className={selection.engine === 'grabcut' ? 'seg-btn active' : 'seg-btn'}
+              aria-pressed={selection.engine === 'grabcut'}
+              onClick={() => selection.setEngine('grabcut')}
+            >
+              GrabCut
+            </button>
+          </div>
+        </div>
+
+        <div className="card-section">
+          <span className="card-label">Tool</span>
+          <div className="segmented" role="group" aria-label="Active tool">
+            <button
+              type="button"
+              className={refine.tool === 'select' ? 'seg-btn active' : 'seg-btn'}
+              aria-pressed={refine.tool === 'select'}
+              onClick={() => refine.setTool('select')}
+            >
+              Select (W)
+            </button>
+            <button
+              type="button"
+              className={refine.tool === 'brush' ? 'seg-btn active' : 'seg-btn'}
+              aria-pressed={refine.tool === 'brush'}
+              onClick={() => {
+                selection.commitIfActive();
+                refine.setTool('brush');
+              }}
+            >
+              Brush (B)
+            </button>
+          </div>
+        </div>
+
+        {!isBrush ? (
+          <div className="card-section">
+            <span className="card-label">Selection Mode</span>
+            <div className="segmented" role="group" aria-label="Selection mode">
+              <button
+                type="button"
+                className={selection.mode === 'new' ? 'seg-btn active' : 'seg-btn'}
+                aria-pressed={selection.mode === 'new'}
+                onClick={() => selection.setMode('new')}
+              >
+                New
+              </button>
+              <button
+                type="button"
+                className={selection.mode === 'add' ? 'seg-btn active' : 'seg-btn'}
+                aria-pressed={selection.mode === 'add'}
+                onClick={() => selection.setMode('add')}
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                className={selection.mode === 'subtract' ? 'seg-btn active' : 'seg-btn'}
+                aria-pressed={selection.mode === 'subtract'}
+                onClick={() => selection.setMode('subtract')}
+              >
+                Subtract
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="card-section">
+            <span className="card-label">Brush Options</span>
+            <div className="segmented" role="group" aria-label="Brush mode">
+              <button
+                type="button"
+                className={refine.brushMode === 'add' ? 'seg-btn active' : 'seg-btn'}
+                aria-pressed={refine.brushMode === 'add'}
+                title="Toggle with X"
+                onClick={() => refine.setBrushMode('add')}
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                className={refine.brushMode === 'subtract' ? 'seg-btn active' : 'seg-btn'}
+                aria-pressed={refine.brushMode === 'subtract'}
+                title="Toggle with X"
+                onClick={() => refine.setBrushMode('subtract')}
+              >
+                Subtract
+              </button>
+            </div>
+            <label className="slider-row">
+              <span className="slider-header">
+                <span>Size</span>
+                <span className="slider-value">{refine.brushSize} px</span>
+              </span>
+              <input
+                type="range"
+                min={1}
+                max={200}
+                value={refine.brushSize}
+                aria-label="Brush size"
+                onChange={(e) => refine.setBrushSize(Number(e.target.value))}
+              />
+            </label>
+          </div>
+        )}
+
+        <hr className="card-divider" />
+
+        <div className="card-section">
+          <span className="card-label">Mask Cleanup</span>
+          <div className="cleanup-grid">
+            <button
+              type="button"
+              className="btn btn-parchment btn-sm"
+              disabled={!refine.hasMask}
+              onClick={refine.fillHoles}
+            >
+              Fill holes
+            </button>
+            <button
+              type="button"
+              className="btn btn-parchment btn-sm"
+              disabled={!refine.hasMask}
+              onClick={refine.removeSpecks}
+            >
+              Remove specks
+            </button>
+            <button
+              type="button"
+              className="btn btn-parchment btn-sm"
+              disabled={!refine.hasMask}
+              onClick={refine.keepLargest}
+            >
+              Keep largest
+            </button>
+            <button
+              type="button"
+              className="btn btn-parchment btn-sm"
+              onClick={refine.invert}
+            >
+              Invert
+            </button>
+          </div>
+        </div>
+
+        <label className="slider-row">
+          <span className="slider-header">
+            <span>Mask opacity</span>
+            <span className="slider-value">{Math.round(maskOpacity * 100)}%</span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round(maskOpacity * 100)}
+            aria-label="Mask opacity"
+            onChange={(e) => setMaskOpacity(Number(e.target.value) / 100)}
           />
-        }
-        secondaryToolbar={
-          <RefinePanel
-            tool={refine.tool}
-            onToolChange={(next) => {
-              if (next === 'brush') selection.commitIfActive();
-              refine.setTool(next);
-            }}
-            brushMode={refine.brushMode}
-            onBrushModeChange={refine.setBrushMode}
-            brushSize={refine.brushSize}
-            onBrushSizeChange={refine.setBrushSize}
-            canUndo={refine.canUndo}
-            canRedo={refine.canRedo}
-            hasMask={refine.hasMask}
-            onUndo={refine.undo}
-            onRedo={refine.redo}
-            onFillHoles={refine.fillHoles}
-            onRemoveSpecks={refine.removeSpecks}
-            onKeepLargest={refine.keepLargest}
-            onInvert={refine.invert}
-          />
-        }
-        statusExtra={
-          <SelectionStatusText
-            status={selection.status}
-            engine={selection.engine}
-            onSwitchToGrabCut={() => selection.setEngine('grabcut')}
-          />
-        }
-      />
-      <div className="step-footer">
-        <p className="hint-line">
-          {isBrush
-            ? 'Paint to add · Alt+paint to subtract · [ ] size · X toggle · Ctrl+Z undo'
-            : 'Click to select · Alt+click to exclude · Drag for a box · Shift = add · Shift+Alt = subtract · Enter = done · Esc = cancel'}
-        </p>
+        </label>
+
+        <SelectionStatusText
+          status={selection.status}
+          engine={selection.engine}
+          onSwitchToGrabCut={() => selection.setEngine('grabcut')}
+        />
+      </aside>
+
+      <div className="viewport-frame">
+        <ImageCanvas
+          onImageClick={isBrush ? undefined : selection.handleClick}
+          onImageBox={isBrush ? undefined : selection.handleBox}
+          overlay={isBrush ? undefined : overlay}
+          brush={isBrush ? { size: refine.brushSize, mode: refine.brushMode } : null}
+          onBrushStart={refine.beginStroke}
+          onBrushPaint={refine.paintSegment}
+          onBrushEnd={refine.endStroke}
+        />
+      </div>
+
+      <aside className="action-rail" aria-label="Selection actions">
         <button
           type="button"
-          className="btn btn-primary"
+          className="btn btn-cream btn-block"
           disabled={!hasForeground}
           onClick={handleConvertToSvg}
         >
           Convert to SVG →
         </button>
-      </div>
+
+        <div className="action-pair">
+          <button
+            type="button"
+            className="btn btn-espresso btn-sm"
+            disabled={selection.session === null}
+            onClick={selection.commit}
+          >
+            Done
+          </button>
+          <button
+            type="button"
+            className="btn btn-wood btn-sm"
+            disabled={selection.session === null}
+            onClick={selection.cancel}
+          >
+            Cancel
+          </button>
+        </div>
+
+        <div className="action-pair">
+          <button
+            type="button"
+            className="btn btn-wood btn-sm"
+            disabled={!refine.canUndo}
+            title="Undo (Ctrl+Z)"
+            onClick={refine.undo}
+          >
+            <UndoIcon size={14} />
+            <span>Undo</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-wood btn-sm"
+            disabled={!refine.canRedo}
+            title="Redo (Ctrl+Shift+Z)"
+            onClick={refine.redo}
+          >
+            <RedoIcon size={14} />
+            <span>Redo</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-wood btn-sm"
+          disabled={!selection.hasMask && selection.session === null}
+          onClick={selection.clear}
+        >
+          Clear mask
+        </button>
+
+        <button type="button" className="btn btn-wood btn-block" onClick={reset}>
+          <RefreshIcon size={16} />
+          <span>New image</span>
+        </button>
+
+        <MascotCallout
+          message={
+            isBrush
+              ? 'Paint edges cleanly. Hold Alt to erase!'
+              : selection.engine === 'grabcut'
+                ? 'Drag a box around your meeple first!'
+                : 'Click your meeple! Flat icon? Click bg & Invert.'
+          }
+        />
+      </aside>
     </div>
   );
 }

@@ -11,6 +11,7 @@ describe('App', () => {
   it('renders STLer heading and workflow steps', () => {
     render(<App />);
     expect(screen.getByText('STLer')).toBeInTheDocument();
+    expect(screen.getByText('v0.5.0')).toBeInTheDocument();
     expect(screen.getByText('Upload')).toBeInTheDocument();
     expect(screen.getByText('Select')).toBeInTheDocument();
     expect(screen.getByText('SVG')).toBeInTheDocument();
@@ -70,5 +71,16 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'SVG' }));
     expect(useStore.getState().step).toBe('svg');
+  });
+
+  it('opens and closes the version history popup when clicking the version pill', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Version 0.5.0 history' }));
+
+    expect(screen.getByRole('dialog', { name: 'Version History' })).toBeInTheDocument();
+    expect(screen.getByText('Initial board-game tabletop release')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Version History' })).not.toBeInTheDocument();
   });
 });

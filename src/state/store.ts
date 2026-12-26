@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { Ring } from '../vector/types';
 import { createHistory, popWithoutRedo, pushState, redoState, undoState } from './history';
 import type { History } from './history';
 
@@ -27,6 +28,11 @@ function clampBrushSize(size: number): number {
   return Math.min(200, Math.max(1, Math.round(size)));
 }
 
+function clampOpacity(opacity: number): number {
+  if (!Number.isFinite(opacity)) return 0.45;
+  return Math.min(1, Math.max(0, opacity));
+}
+
 export interface VectorSettings {
   epsilon: number;
   smoothing: number;
@@ -48,7 +54,9 @@ export interface AppState {
   tool: ActiveTool;
   brushMode: BrushMode;
   brushSize: number;
+  maskOpacity: number;
   vectorSettings: VectorSettings;
+  editedControlRings: Ring[] | null;
   stlSettings: StlSettings;
   setStep: (step: Step) => void;
   setEngine: (engine: SelectionEngine) => void;
@@ -62,7 +70,9 @@ export interface AppState {
   setTool: (tool: ActiveTool) => void;
   setBrushMode: (mode: BrushMode) => void;
   setBrushSize: (size: number) => void;
+  setMaskOpacity: (opacity: number) => void;
   setVectorSettings: (partial: Partial<VectorSettings>) => void;
+  setEditedControlRings: (rings: Ring[] | null) => void;
   setStlSettings: (partial: Partial<StlSettings>) => void;
   reset: () => void;
 }
@@ -77,7 +87,9 @@ export const useStore = create<AppState>((set) => ({
   tool: 'select',
   brushMode: 'add',
   brushSize: 24,
+  maskOpacity: 0.45,
   vectorSettings: { epsilon: 1, smoothing: 2 },
+  editedControlRings: null,
   stlSettings: { sizeMm: 30, sizeAxis: 'height', thicknessMm: 10 },
   setStep: (step) => set({ step }),
   setEngine: (engine) => set({ engine }),
@@ -87,6 +99,7 @@ export const useStore = create<AppState>((set) => ({
       mask: null,
       maskVersion: 0,
       history: createHistory<Uint8Array | null>(30),
+      editedControlRings: null,
       tool: 'select',
       step: img ? 'select' : 'upload',
     }),
@@ -94,10 +107,12 @@ export const useStore = create<AppState>((set) => ({
     set((state) => ({
       mask,
       maskVersion: state.maskVersion + 1,
+      editedControlRings: null,
     })),
   touchMask: () =>
     set((state) => ({
       maskVersion: state.maskVersion + 1,
+      editedControlRings: null,
     })),
   pushHistory: () =>
     set((state) => ({
@@ -111,6 +126,7 @@ export const useStore = create<AppState>((set) => ({
         history: result.history,
         mask: result.value,
         maskVersion: state.maskVersion + 1,
+        editedControlRings: null,
       };
     }),
   redo: () =>
@@ -121,6 +137,7 @@ export const useStore = create<AppState>((set) => ({
         history: result.history,
         mask: result.value,
         maskVersion: state.maskVersion + 1,
+        editedControlRings: null,
       };
     }),
   cancelToHistory: () =>
@@ -131,15 +148,20 @@ export const useStore = create<AppState>((set) => ({
         history: result.history,
         mask: result.value,
         maskVersion: state.maskVersion + 1,
+        editedControlRings: null,
       };
     }),
   setTool: (tool) => set({ tool }),
   setBrushMode: (brushMode) => set({ brushMode }),
   setBrushSize: (size) => set({ brushSize: clampBrushSize(size) }),
+  setMaskOpacity: (opacity) => set({ maskOpacity: clampOpacity(opacity) }),
   setVectorSettings: (partial) =>
     set((state) => ({
       vectorSettings: { ...state.vectorSettings, ...partial },
+      editedControlRings:
+        partial.epsilon !== undefined ? null : state.editedControlRings,
     })),
+  setEditedControlRings: (editedControlRings) => set({ editedControlRings }),
   setStlSettings: (partial) =>
     set((state) => ({
       stlSettings: { ...state.stlSettings, ...partial },
@@ -151,6 +173,7 @@ export const useStore = create<AppState>((set) => ({
       mask: null,
       maskVersion: 0,
       history: createHistory<Uint8Array | null>(30),
+      editedControlRings: null,
       tool: 'select',
       step: 'upload',
     })),

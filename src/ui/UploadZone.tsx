@@ -3,6 +3,7 @@ import type { ChangeEvent, DragEvent } from 'react';
 import { EXAMPLES } from '../app/examples';
 import { ACCEPTED_TYPES, loadImageFile } from '../app/imageLoader';
 import { useStore } from '../state/store';
+import { ImageIcon, MeepleLogo } from './Icons';
 
 export function UploadZone() {
   const setImage = useStore((state) => state.setImage);
@@ -127,6 +128,8 @@ export function UploadZone() {
       onDrop={onDrop}
     >
       <div className="upload-zone-content">
+        <MeepleLogo size={72} />
+        <h2 className="upload-title">Turn your image into a 3D-ready token or meeple</h2>
         <p className="upload-hint">
           Drop an image, paste from clipboard, or choose a file (PNG, JPG, WEBP)
         </p>
@@ -139,11 +142,12 @@ export function UploadZone() {
         />
         <button
           type="button"
-          className="btn btn-primary"
+          className="btn btn-cream"
           disabled={isLoading}
           onClick={() => inputRef.current?.click()}
         >
-          {isLoading ? 'Loading…' : 'Choose image'}
+          <ImageIcon size={18} />
+          <span>{isLoading ? 'Loading…' : 'Choose image'}</span>
         </button>
         {error && (
           <p className="upload-error" role="alert">
@@ -151,7 +155,7 @@ export function UploadZone() {
           </p>
         )}
         <div className="examples-section">
-          <h2 className="examples-heading">Or try an example:</h2>
+          <h3 className="examples-heading">Or pick a board-game example:</h3>
           <div className="examples">
             {EXAMPLES.map((example) => (
               <button

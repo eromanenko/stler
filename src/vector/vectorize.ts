@@ -23,16 +23,13 @@ export interface VectorResult {
   };
 }
 
-export function vectorizeMask(
+export function extractControlRings(
   mask: Uint8Array,
   w: number,
   h: number,
-  options: VectorizeOptions,
-  outputScale = 1,
-): VectorResult {
-  const width = Math.max(1, Math.round(w * outputScale));
-  const height = Math.max(1, Math.round(h * outputScale));
-
+  epsilon: number,
+  minArea = 4,
+): Ring[] {
   let hasAny = false;
   const total = Math.min(mask.length, w * h);
   for (let i = 0; i < total; i++) {
@@ -41,41 +38,93 @@ export function vectorizeMask(
       break;
     }
   }
+  if (!hasAny) return [];
 
-  if (!hasAny) {
+  const traced = traceContours(mask, w, h);
+  const filtered = filterDegenerate(traced, minArea);
+  return filtered.map((ring) => simplifyClosed(ring, epsilon));
+}
+
+export function buildVectorFromControlRings(
+  controlRings: Ring[],
+  w: number,
+  h: number,
+  smoothing: number,
+  outputScale = 1,
+): VectorResult {
+  const fullWidth = Math.max(1, Math.round(w * outputScale));
+  const fullHeight = Math.max(1, Math.round(h * outputScale));
+
+  if (controlRings.length === 0) {
     return {
       rings: [],
       pathData: '',
-      svg: buildSvgDocument('', width, height),
-      width,
-      height,
+      svg: buildSvgDocument('', fullWidth, fullHeight),
+      width: fullWidth,
+      height: fullHeight,
       stats: { contours: 0, points: 0 },
     };
   }
 
-  const minArea = options.minArea ?? 4;
-  const traced = traceContours(mask, w, h);
-  const filtered = filterDegenerate(traced, minArea);
-  const simplified = filtered.map((ring) => simplifyClosed(ring, options.epsilon));
-  const smoothed = simplified.map((ring) => {
-    const curve = chaikinClosed(ring, options.smoothing);
-    return options.smoothing > 0 ? simplifyClosed(curve, 0.05) : curve;
+  const smoothed = controlRings.map((ring) => {
+    const curve = chaikinClosed(ring, smoothing);
+    return smoothing > 0 ? simplifyClosed(curve, 0.05) : curve;
   });
   const rings = filterDegenerate(smoothed, 1);
 
-  const pathData = ringsToPathData(rings, outputScale, 2);
-  const svg = buildSvgDocument(pathData, width, height);
+  if (rings.length === 0) {
+    return {
+      rings: [],
+      pathData: '',
+      svg: buildSvgDocument('', 0, 0),
+      width: 0,
+      height: 0,
+      stats: { contours: 0, points: 0 },
+    };
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (const pt of ring) {
+      const x = pt.x * outputScale;
+      const y = pt.y * outputScale;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  const trimmedWidth = Math.max(0.01, Number((maxX - minX).toFixed(2)));
+  const trimmedHeight = Math.max(0.01, Number((maxY - minY).toFixed(2)));
+
+  const pathData = ringsToPathData(rings, outputScale, 2, minX, minY);
+  const svg = buildSvgDocument(pathData, trimmedWidth, trimmedHeight);
   const points = rings.reduce((sum, ring) => sum + ring.length, 0);
 
   return {
     rings,
     pathData,
     svg,
-    width,
-    height,
+    width: trimmedWidth,
+    height: trimmedHeight,
     stats: {
       contours: rings.length,
       points,
     },
   };
+}
+
+export function vectorizeMask(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  options: VectorizeOptions,
+  outputScale = 1,
+): VectorResult {
+  const controlRings = extractControlRings(mask, w, h, options.epsilon, options.minArea ?? 4);
+  return buildVectorFromControlRings(controlRings, w, h, options.smoothing, outputScale);
 }
