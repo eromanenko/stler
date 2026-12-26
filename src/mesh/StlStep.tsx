@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef } from 'react';
 import { downloadBinary, downloadText } from '../app/download';
 import { useDebouncedValue } from '../app/useDebouncedValue';
 import { useStore } from '../state/store';
@@ -6,6 +6,8 @@ import { vectorizeMask } from '../vector/vectorize';
 import { geometryToBinaryStl } from './exportStl';
 import { extrudeSvg } from './extrude';
 import { checkGeometry } from './meshChecks';
+
+const Viewer = lazy(() => import('../viewer/Viewer'));
 
 export function StlStep() {
   const image = useStore((state) => state.image);
@@ -111,37 +113,43 @@ export function StlStep() {
     <section className="stl-step" aria-label="STL extrusion workspace">
       <div className="stl-panel" role="toolbar" aria-label="STL settings">
         <div className="stl-inputs">
-          <label className="stl-input-label">
+          <label className="stl-input-label" htmlFor="stl-width-mm">
             <span>Width (mm)</span>
             <input
+              id="stl-width-mm"
+              name="widthMm"
               type="number"
               min={1}
               max={500}
-              step={1}
+              step={0.5}
               aria-label="Width (mm)"
               value={widthValue}
               onChange={(e) => handleSizeChange('width', e.target.value)}
             />
           </label>
-          <label className="stl-input-label">
+          <label className="stl-input-label" htmlFor="stl-height-mm">
             <span>Height (mm)</span>
             <input
+              id="stl-height-mm"
+              name="heightMm"
               type="number"
               min={1}
               max={500}
-              step={1}
+              step={0.5}
               aria-label="Height (mm)"
               value={heightValue}
               onChange={(e) => handleSizeChange('height', e.target.value)}
             />
           </label>
-          <label className="stl-input-label">
+          <label className="stl-input-label" htmlFor="stl-thickness-mm">
             <span>Thickness (mm)</span>
             <input
+              id="stl-thickness-mm"
+              name="thicknessMm"
               type="number"
               min={0.4}
               max={200}
-              step={0.5}
+              step={0.1}
               aria-label="Thickness (mm)"
               value={stlSettings.thicknessMm}
               onChange={(e) => handleThicknessChange(e.target.value)}
@@ -175,38 +183,40 @@ export function StlStep() {
         </div>
       </div>
 
-      <div className="stl-preview-card">
+      {extruded && report && (
+        <div className="stl-metrics-bar">
+          <span>
+            Dimensions:{' '}
+            <strong>
+              {extruded.widthMm.toFixed(1)} × {extruded.heightMm.toFixed(1)} ×{' '}
+              {extruded.thicknessMm.toFixed(1)} mm
+            </strong>
+          </span>
+          <span>
+            Triangles: <strong>{report.triangleCount.toLocaleString()}</strong>
+          </span>
+          <span className={report.valid ? 'badge badge-ok' : 'badge badge-warn'}>
+            {report.watertight && !report.hasNaN
+              ? 'Watertight ✓'
+              : `Check failed (open: ${report.openEdges}, non-manifold: ${report.nonManifoldEdges}${report.hasNaN ? ', NaN' : ''})`}
+          </span>
+        </div>
+      )}
+
+      <div className="viewer-shell">
         {error ? (
-          <p className="upload-error" role="alert">
-            {error}
-          </p>
-        ) : extruded && report ? (
-          <>
-            <div className="stl-summary">
-              <div className="stl-metric">
-                <span className="stl-metric-label">Dimensions</span>
-                <span className="stl-metric-value">
-                  {extruded.widthMm.toFixed(1)} × {extruded.heightMm.toFixed(1)} ×{' '}
-                  {extruded.thicknessMm.toFixed(1)} mm
-                </span>
-              </div>
-              <div className="stl-metric">
-                <span className="stl-metric-label">Triangles</span>
-                <span className="stl-metric-value">{report.triangleCount.toLocaleString()}</span>
-              </div>
-              <div className="stl-metric">
-                <span className="stl-metric-label">Mesh check</span>
-                <span className={report.valid ? 'badge badge-ok' : 'badge badge-warn'}>
-                  {report.watertight && !report.hasNaN
-                    ? 'Watertight ✓'
-                    : `Check failed (open: ${report.openEdges}, non-manifold: ${report.nonManifoldEdges}${report.hasNaN ? ', NaN' : ''})`}
-                </span>
-              </div>
-            </div>
-            <p className="stl-placeholder">
-              3D interactive preview coming next (Phase 6) — STL is ready to download.
-            </p>
-          </>
+          <div className="viewer-fallback" role="alert">
+            <p className="upload-error">{error}</p>
+          </div>
+        ) : extruded ? (
+          <Suspense fallback={<div className="viewer-loading">Loading 3D preview…</div>}>
+            <Viewer
+              geometry={extruded.geometry}
+              widthMm={extruded.widthMm}
+              heightMm={extruded.heightMm}
+              thicknessMm={extruded.thicknessMm}
+            />
+          </Suspense>
         ) : null}
       </div>
 

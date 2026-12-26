@@ -555,3 +555,76 @@ body {
   background: rgba(251, 191, 36, 0.12);
   border: 1px solid rgba(251, 191, 36, 0.35);
 }
+
+.btn-sm {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.stl-metrics-bar {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  color: #9aa3b2;
+  padding: 0 0.25rem;
+}
+
+.stl-metrics-bar strong {
+  color: #e6e8ee;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-shell {
+  flex: 1;
+  min-height: 55vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #262a35;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #12151d;
+}
+
+.viewer-container {
+  position: relative;
+  flex: 1;
+  min-height: 55vh;
+  width: 100%;
+}
+
+.viewer-overlay-controls {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  z-index: 10;
+}
+
+.viewer-legend {
+  position: absolute;
+  bottom: 0.65rem;
+  left: 0.75rem;
+  margin: 0;
+  padding: 0.25rem 0.55rem;
+  border-radius: 4px;
+  background: rgba(18, 21, 29, 0.72);
+  color: #9aa3b2;
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+
+.viewer-loading,
+.viewer-fallback {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  color: #9aa3b2;
+  font-size: 0.95rem;
+  text-align: center;
+}
