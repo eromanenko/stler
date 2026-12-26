@@ -57,6 +57,7 @@ export function SvgStep() {
             onShowMaskChange={setShowMask}
             onBack={() => setStep('select')}
             onDownloadSvg={handleDownload}
+            onExtrude={() => setStep('stl')}
           />
         }
         statusExtra={

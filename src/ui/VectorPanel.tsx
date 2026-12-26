@@ -9,6 +9,7 @@ export interface VectorPanelProps {
   onShowMaskChange: (value: boolean) => void;
   onBack: () => void;
   onDownloadSvg: () => void;
+  onExtrude: () => void;
 }
 
 export function VectorPanel({
@@ -22,6 +23,7 @@ export function VectorPanel({
   onShowMaskChange,
   onBack,
   onDownloadSvg,
+  onExtrude,
 }: VectorPanelProps) {
   return (
     <div className="vector-panel" role="toolbar" aria-label="SVG vectorization controls">
@@ -80,7 +82,12 @@ export function VectorPanel({
         >
           Download SVG
         </button>
-        <button type="button" className="btn" disabled title="Coming next (Phase 5)">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={contours === 0}
+          onClick={onExtrude}
+        >
           Extrude to STL →
         </button>
       </div>

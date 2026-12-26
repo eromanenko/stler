@@ -89,4 +89,19 @@ describe('useStore', () => {
     expect(useStore.getState().maskVersion).toBe(0);
     expect(useStore.getState().tool).toBe('select');
   });
+
+  it('has default stlSettings and updates them partially via setStlSettings', () => {
+    expect(useStore.getState().stlSettings).toEqual({
+      sizeMm: 30,
+      sizeAxis: 'height',
+      thicknessMm: 10,
+    });
+
+    useStore.getState().setStlSettings({ thicknessMm: 6.5, sizeAxis: 'width' });
+    expect(useStore.getState().stlSettings).toEqual({
+      sizeMm: 30,
+      sizeAxis: 'width',
+      thicknessMm: 6.5,
+    });
+  });
 });

@@ -32,6 +32,12 @@ export interface VectorSettings {
   smoothing: number;
 }
 
+export interface StlSettings {
+  sizeMm: number;
+  sizeAxis: 'width' | 'height';
+  thicknessMm: number;
+}
+
 export interface AppState {
   step: Step;
   engine: SelectionEngine;
@@ -43,6 +49,7 @@ export interface AppState {
   brushMode: BrushMode;
   brushSize: number;
   vectorSettings: VectorSettings;
+  stlSettings: StlSettings;
   setStep: (step: Step) => void;
   setEngine: (engine: SelectionEngine) => void;
   setImage: (img: LoadedImage | null) => void;
@@ -56,6 +63,7 @@ export interface AppState {
   setBrushMode: (mode: BrushMode) => void;
   setBrushSize: (size: number) => void;
   setVectorSettings: (partial: Partial<VectorSettings>) => void;
+  setStlSettings: (partial: Partial<StlSettings>) => void;
   reset: () => void;
 }
 
@@ -70,6 +78,7 @@ export const useStore = create<AppState>((set) => ({
   brushMode: 'add',
   brushSize: 24,
   vectorSettings: { epsilon: 1, smoothing: 2 },
+  stlSettings: { sizeMm: 30, sizeAxis: 'height', thicknessMm: 10 },
   setStep: (step) => set({ step }),
   setEngine: (engine) => set({ engine }),
   setImage: (img) =>
@@ -130,6 +139,10 @@ export const useStore = create<AppState>((set) => ({
   setVectorSettings: (partial) =>
     set((state) => ({
       vectorSettings: { ...state.vectorSettings, ...partial },
+    })),
+  setStlSettings: (partial) =>
+    set((state) => ({
+      stlSettings: { ...state.stlSettings, ...partial },
     })),
   reset: () =>
     set((state) => ({

@@ -1,3 +1,4 @@
+import { StlStep } from '../mesh/StlStep';
 import { SelectStep } from '../selection/SelectStep';
 import { useStore } from '../state/store';
 import type { Step } from '../state/store';
@@ -42,6 +43,8 @@ export default function App() {
       <main className="main">
         {!image ? (
           <UploadZone />
+        ) : step === 'stl' ? (
+          <StlStep key={image.id} />
         ) : step === 'svg' ? (
           <SvgStep key={image.id} />
         ) : (
