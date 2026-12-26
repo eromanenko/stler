@@ -12,7 +12,7 @@ export function computeCameraFraming(
 ): CameraFraming {
   const maxDim = Math.max(widthMm, heightMm, thicknessMm, 10);
   return {
-    position: [maxDim * 0.9, maxDim * 0.9, maxDim * 1.1],
+    position: [maxDim * 1.15, maxDim * 1.1, maxDim * 1.45],
     target: [0, thicknessMm / 2, 0],
     far: Math.max(2000, maxDim * 40),
     fadeDistance: Math.max(150, maxDim * 6),

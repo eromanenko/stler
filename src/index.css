@@ -56,12 +56,27 @@ body {
 }
 
 .step {
+  appearance: none;
+  font-family: inherit;
   padding: 0.35rem 0.75rem;
   border-radius: 999px;
   font-size: 0.875rem;
   color: #9aa3b2;
   background: #1a1d26;
   border: 1px solid #262a35;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.step:hover:not(.active):not(:disabled) {
+  background: #252b38;
+  border-color: #3d4659;
+  color: #e6e8ee;
+}
+
+.step:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .step.active {
