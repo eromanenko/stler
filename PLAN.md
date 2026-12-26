@@ -65,7 +65,7 @@ Data flow: `ImageBitmap → (worker) embeddings → mask (W×H Uint8) → contou
 - Brush add/subtract on the mask, undo/redo (snapshot stack, max 30), fill holes, remove islands smaller than N px.
 
 ### Phase 4: Mask → SVG
-- `findContours(RETR_CCOMP, CHAIN_APPROX_NONE)`, `approxPolyDP(epsilon)`, Chaikin smoothing (0–4 iterations), outer contours + holes → one path with `fill-rule="evenodd"`, viewBox = image size.
+- Pure-TS marching squares (OpenCV not needed), Douglas–Peucker simplification, Chaikin smoothing (0–4 iterations), outer contours + holes → one path with `fill-rule="evenodd"`, viewBox = original image size.
 - Unit tests: a square mask with a hole gives 2 subpaths; the area stays within ±3%.
 
 ### Phase 5: SVG → STL

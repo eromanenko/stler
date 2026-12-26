@@ -27,6 +27,11 @@ function clampBrushSize(size: number): number {
   return Math.min(200, Math.max(1, Math.round(size)));
 }
 
+export interface VectorSettings {
+  epsilon: number;
+  smoothing: number;
+}
+
 export interface AppState {
   step: Step;
   engine: SelectionEngine;
@@ -37,6 +42,7 @@ export interface AppState {
   tool: ActiveTool;
   brushMode: BrushMode;
   brushSize: number;
+  vectorSettings: VectorSettings;
   setStep: (step: Step) => void;
   setEngine: (engine: SelectionEngine) => void;
   setImage: (img: LoadedImage | null) => void;
@@ -49,6 +55,7 @@ export interface AppState {
   setTool: (tool: ActiveTool) => void;
   setBrushMode: (mode: BrushMode) => void;
   setBrushSize: (size: number) => void;
+  setVectorSettings: (partial: Partial<VectorSettings>) => void;
   reset: () => void;
 }
 
@@ -62,6 +69,7 @@ export const useStore = create<AppState>((set) => ({
   tool: 'select',
   brushMode: 'add',
   brushSize: 24,
+  vectorSettings: { epsilon: 1, smoothing: 2 },
   setStep: (step) => set({ step }),
   setEngine: (engine) => set({ engine }),
   setImage: (img) =>
@@ -119,6 +127,10 @@ export const useStore = create<AppState>((set) => ({
   setTool: (tool) => set({ tool }),
   setBrushMode: (brushMode) => set({ brushMode }),
   setBrushSize: (size) => set({ brushSize: clampBrushSize(size) }),
+  setVectorSettings: (partial) =>
+    set((state) => ({
+      vectorSettings: { ...state.vectorSettings, ...partial },
+    })),
   reset: () =>
     set((state) => ({
       engine: state.engine,

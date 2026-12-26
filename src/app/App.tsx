@@ -2,6 +2,7 @@ import { SelectStep } from '../selection/SelectStep';
 import { useStore } from '../state/store';
 import type { Step } from '../state/store';
 import { UploadZone } from '../ui/UploadZone';
+import { SvgStep } from '../vector/SvgStep';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'upload', label: 'Upload' },
@@ -38,7 +39,15 @@ export default function App() {
           </ol>
         </nav>
       </header>
-      <main className="main">{image ? <SelectStep key={image.id} /> : <UploadZone />}</main>
+      <main className="main">
+        {!image ? (
+          <UploadZone />
+        ) : step === 'svg' ? (
+          <SvgStep key={image.id} />
+        ) : (
+          <SelectStep key={image.id} />
+        )}
+      </main>
     </div>
   );
 }

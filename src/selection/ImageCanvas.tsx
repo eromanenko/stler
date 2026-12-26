@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useStore } from '../state/store';
 import type { BrushMode } from '../state/store';
 import { Toolbar } from '../ui/Toolbar';
+import type { Ring } from '../vector/types';
 import { maskToRgba } from './maskOverlay';
 import { normalizeBox } from './session';
 import type { Box, PromptPoint } from './session';
@@ -31,6 +32,8 @@ export interface ImageCanvasProps {
   toolbarExtra?: ReactNode;
   secondaryToolbar?: ReactNode;
   statusExtra?: ReactNode;
+  vectorRings?: Ring[] | null;
+  showMask?: boolean;
 }
 
 const DEFAULT_MASK_COLOR = [47, 111, 235] as const;
@@ -54,6 +57,8 @@ export function ImageCanvas({
   toolbarExtra,
   secondaryToolbar,
   statusExtra,
+  vectorRings,
+  showMask = true,
 }: ImageCanvasProps) {
   const image = useStore((state) => state.image);
   const mask = useStore((state) => state.mask);
@@ -136,8 +141,27 @@ export function ImageCanvas({
     ctx.imageSmoothingEnabled = currentView.scale < 2;
     ctx.drawImage(image.canvas, 0, 0);
 
-    if (maskOverlayCanvas) {
+    if (showMask && maskOverlayCanvas) {
       ctx.drawImage(maskOverlayCanvas, 0, 0);
+    }
+
+    if (vectorRings && vectorRings.length > 0) {
+      ctx.save();
+      ctx.beginPath();
+      for (const ring of vectorRings) {
+        if (ring.length < 3) continue;
+        ctx.moveTo(ring[0].x, ring[0].y);
+        for (let i = 1; i < ring.length; i++) {
+          ctx.lineTo(ring[i].x, ring[i].y);
+        }
+        ctx.closePath();
+      }
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.25)';
+      ctx.fill('evenodd');
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 1.5 / currentView.scale;
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
@@ -197,7 +221,20 @@ export function ImageCanvas({
       ctx.stroke();
       ctx.restore();
     }
-  }, [altHeld, brush, cursorImgPos, dragBox, image, isHovering, isPanning, maskOverlayCanvas, overlay, spacePressed]);
+  }, [
+    altHeld,
+    brush,
+    cursorImgPos,
+    dragBox,
+    image,
+    isHovering,
+    isPanning,
+    maskOverlayCanvas,
+    overlay,
+    showMask,
+    spacePressed,
+    vectorRings,
+  ]);
 
   // Fit whenever a new image loads
   useEffect(() => {
