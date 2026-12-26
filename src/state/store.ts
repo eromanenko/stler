@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import { normalizeAngleDeg } from '../app/imageRotate';
+import { DEFAULT_MIRROR_CONFIG } from '../vector/mirror';
+import type { MirrorConfig } from '../vector/mirror';
 import type { Ring } from '../vector/types';
 import { createHistory, popWithoutRedo, pushState, redoState, undoState } from './history';
 import type { History } from './history';
@@ -47,7 +50,9 @@ export interface StlSettings {
 export interface AppState {
   step: Step;
   engine: SelectionEngine;
+  sourceImage: LoadedImage | null;
   image: LoadedImage | null;
+  imageRotationDeg: number;
   mask: Uint8Array | null;
   maskVersion: number;
   history: History<Uint8Array | null>;
@@ -55,12 +60,19 @@ export interface AppState {
   brushMode: BrushMode;
   brushSize: number;
   maskOpacity: number;
+  maskColor: string;
+  contourColor: string;
   vectorSettings: VectorSettings;
+  importedSvgRings: Ring[] | null;
   editedControlRings: Ring[] | null;
+  flatBaseY: number | null;
+  mirror: MirrorConfig;
   stlSettings: StlSettings;
   setStep: (step: Step) => void;
   setEngine: (engine: SelectionEngine) => void;
   setImage: (img: LoadedImage | null) => void;
+  setRotatedImage: (img: LoadedImage, angleDeg: number) => void;
+  setImportedSvg: (img: LoadedImage, rings: Ring[]) => void;
   setMask: (mask: Uint8Array | null) => void;
   touchMask: () => void;
   pushHistory: () => void;
@@ -71,8 +83,12 @@ export interface AppState {
   setBrushMode: (mode: BrushMode) => void;
   setBrushSize: (size: number) => void;
   setMaskOpacity: (opacity: number) => void;
+  setMaskColor: (color: string) => void;
+  setContourColor: (color: string) => void;
   setVectorSettings: (partial: Partial<VectorSettings>) => void;
   setEditedControlRings: (rings: Ring[] | null) => void;
+  setFlatBaseY: (y: number | null) => void;
+  setMirror: (partial: Partial<MirrorConfig>) => void;
   setStlSettings: (partial: Partial<StlSettings>) => void;
   reset: () => void;
 }
@@ -80,7 +96,9 @@ export interface AppState {
 export const useStore = create<AppState>((set) => ({
   step: 'upload',
   engine: 'sam',
+  sourceImage: null,
   image: null,
+  imageRotationDeg: 0,
   mask: null,
   maskVersion: 0,
   history: createHistory<Uint8Array | null>(30),
@@ -88,31 +106,75 @@ export const useStore = create<AppState>((set) => ({
   brushMode: 'add',
   brushSize: 24,
   maskOpacity: 0.45,
+  maskColor: '#3b82f6',
+  contourColor: '#f5bc33',
   vectorSettings: { epsilon: 1, smoothing: 2 },
+  importedSvgRings: null,
   editedControlRings: null,
+  flatBaseY: null,
+  mirror: { ...DEFAULT_MIRROR_CONFIG },
   stlSettings: { sizeMm: 30, sizeAxis: 'height', thicknessMm: 10 },
   setStep: (step) => set({ step }),
   setEngine: (engine) => set({ engine }),
   setImage: (img) =>
     set({
+      sourceImage: img,
       image: img,
+      imageRotationDeg: 0,
+      mask: null,
+      maskVersion: 0,
+      history: createHistory<Uint8Array | null>(30),
+      importedSvgRings: null,
+      editedControlRings: null,
+      flatBaseY: null,
+      mirror: { ...DEFAULT_MIRROR_CONFIG },
+      vectorSettings: { epsilon: 1, smoothing: 2 },
+      tool: 'select',
+      step: img ? 'select' : 'upload',
+    }),
+  setRotatedImage: (img, angleDeg) =>
+    set({
+      image: img,
+      imageRotationDeg: normalizeAngleDeg(angleDeg),
       mask: null,
       maskVersion: 0,
       history: createHistory<Uint8Array | null>(30),
       editedControlRings: null,
+      flatBaseY: null,
+      mirror: { ...DEFAULT_MIRROR_CONFIG },
       tool: 'select',
-      step: img ? 'select' : 'upload',
+      step: 'select',
+    }),
+  setImportedSvg: (img, rings) =>
+    set({
+      sourceImage: null,
+      image: img,
+      imageRotationDeg: 0,
+      mask: null,
+      maskVersion: 0,
+      history: createHistory<Uint8Array | null>(30),
+      importedSvgRings: rings,
+      editedControlRings: null,
+      flatBaseY: null,
+      mirror: { ...DEFAULT_MIRROR_CONFIG },
+      vectorSettings: { epsilon: 0, smoothing: 0 },
+      tool: 'select',
+      step: 'svg',
     }),
   setMask: (mask) =>
     set((state) => ({
       mask,
       maskVersion: state.maskVersion + 1,
       editedControlRings: null,
+      flatBaseY: null,
+      mirror: { ...DEFAULT_MIRROR_CONFIG },
     })),
   touchMask: () =>
     set((state) => ({
       maskVersion: state.maskVersion + 1,
       editedControlRings: null,
+      flatBaseY: null,
+      mirror: { ...DEFAULT_MIRROR_CONFIG },
     })),
   pushHistory: () =>
     set((state) => ({
@@ -127,6 +189,8 @@ export const useStore = create<AppState>((set) => ({
         mask: result.value,
         maskVersion: state.maskVersion + 1,
         editedControlRings: null,
+        flatBaseY: null,
+        mirror: { ...DEFAULT_MIRROR_CONFIG },
       };
     }),
   redo: () =>
@@ -138,6 +202,8 @@ export const useStore = create<AppState>((set) => ({
         mask: result.value,
         maskVersion: state.maskVersion + 1,
         editedControlRings: null,
+        flatBaseY: null,
+        mirror: { ...DEFAULT_MIRROR_CONFIG },
       };
     }),
   cancelToHistory: () =>
@@ -149,12 +215,16 @@ export const useStore = create<AppState>((set) => ({
         mask: result.value,
         maskVersion: state.maskVersion + 1,
         editedControlRings: null,
+        flatBaseY: null,
+        mirror: { ...DEFAULT_MIRROR_CONFIG },
       };
     }),
   setTool: (tool) => set({ tool }),
   setBrushMode: (brushMode) => set({ brushMode }),
   setBrushSize: (size) => set({ brushSize: clampBrushSize(size) }),
   setMaskOpacity: (opacity) => set({ maskOpacity: clampOpacity(opacity) }),
+  setMaskColor: (maskColor) => set({ maskColor }),
+  setContourColor: (contourColor) => set({ contourColor }),
   setVectorSettings: (partial) =>
     set((state) => ({
       vectorSettings: { ...state.vectorSettings, ...partial },
@@ -162,6 +232,11 @@ export const useStore = create<AppState>((set) => ({
         partial.epsilon !== undefined ? null : state.editedControlRings,
     })),
   setEditedControlRings: (editedControlRings) => set({ editedControlRings }),
+  setFlatBaseY: (flatBaseY) => set({ flatBaseY }),
+  setMirror: (partial) =>
+    set((state) => ({
+      mirror: { ...state.mirror, ...partial },
+    })),
   setStlSettings: (partial) =>
     set((state) => ({
       stlSettings: { ...state.stlSettings, ...partial },
@@ -169,11 +244,17 @@ export const useStore = create<AppState>((set) => ({
   reset: () =>
     set((state) => ({
       engine: state.engine,
+      sourceImage: null,
       image: null,
+      imageRotationDeg: 0,
       mask: null,
       maskVersion: 0,
       history: createHistory<Uint8Array | null>(30),
+      importedSvgRings: null,
       editedControlRings: null,
+      flatBaseY: null,
+      mirror: { ...DEFAULT_MIRROR_CONFIG },
+      vectorSettings: { epsilon: 1, smoothing: 2 },
       tool: 'select',
       step: 'upload',
     })),

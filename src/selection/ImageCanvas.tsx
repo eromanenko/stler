@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { isEditableTarget } from '../app/dom';
 import { useStore } from '../state/store';
 import type { BrushMode } from '../state/store';
+import { hexToRgb } from '../app/colors';
 import type { Pt, Ring } from '../vector/types';
 import { findNearestEdge, findNearestVertex } from '../vector/editRings';
 import type { EdgeHit, VertexHit } from '../vector/editRings';
@@ -56,9 +57,16 @@ export interface ImageCanvasProps {
   onVertexInsert?: (ringIndex: number, insertIndex: number, pos: Pt) => void;
   onVertexRemove?: (ringIndex: number, pointIndex: number) => void;
   showMask?: boolean;
+  cutLineY?: number | null;
+  onCutLineChange?: (y: number) => void;
+  mirrorX?: number | null;
+  mirrorSideX?: 'left' | 'right';
+  onMirrorXChange?: (x: number) => void;
+  mirrorY?: number | null;
+  mirrorSideY?: 'top' | 'bottom';
+  onMirrorYChange?: (y: number) => void;
 }
 
-const DEFAULT_MASK_COLOR = [59, 130, 246] as const;
 const DRAG_THRESHOLD_PX = 4;
 
 function clampToImage(p: Point, width: number, height: number): Point {
@@ -87,11 +95,21 @@ export function ImageCanvas({
   onVertexInsert,
   onVertexRemove,
   showMask = true,
+  cutLineY = null,
+  onCutLineChange,
+  mirrorX = null,
+  mirrorSideX = 'left',
+  onMirrorXChange,
+  mirrorY = null,
+  mirrorSideY = 'top',
+  onMirrorYChange,
 }: ImageCanvasProps) {
   const image = useStore((state) => state.image);
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
   const maskOpacity = useStore((state) => state.maskOpacity);
+  const maskColor = useStore((state) => state.maskColor);
+  const contourColor = useStore((state) => state.contourColor);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -113,6 +131,8 @@ export function ImageCanvas({
     ringIndex: number;
     pointIndex: number;
   } | null>(null);
+  const cutLineDragRef = useRef<{ pointerId: number } | null>(null);
+  const mirrorDragRef = useRef<{ axis: 'x' | 'y'; pointerId: number } | null>(null);
   const onBrushEndRef = useRef(onBrushEnd);
   const onVertexDragEndRef = useRef(onVertexDragEnd);
   const maskOverlayRef = useRef<{
@@ -123,6 +143,7 @@ export function ImageCanvas({
     height: number;
     mask: Uint8Array | null;
     version: number;
+    color: string;
   } | null>(null);
 
   useEffect(() => {
@@ -140,6 +161,10 @@ export function ImageCanvas({
   const [isPanning, setIsPanning] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
   const [isDraggingVertex, setIsDraggingVertex] = useState(false);
+  const [isHoveringCutLine, setIsHoveringCutLine] = useState(false);
+  const [isDraggingCutLine, setIsDraggingCutLine] = useState(false);
+  const [hoveredMirror, setHoveredMirror] = useState<'x' | 'y' | null>(null);
+  const [draggingMirror, setDraggingMirror] = useState<'x' | 'y' | null>(null);
   const [cursorImgPos, setCursorImgPos] = useState<Point | null>(null);
   const [dragBox, setDragBox] = useState<Box | null>(null);
   const [hoveredVertex, setHoveredVertex] = useState<VertexHit | null>(null);
@@ -229,6 +254,7 @@ export function ImageCanvas({
             height: image.height,
             mask: null,
             version: -1,
+            color: '',
           };
           maskOverlayRef.current = overlayState;
         } else {
@@ -236,18 +262,23 @@ export function ImageCanvas({
         }
       }
       if (overlayState) {
-        if (overlayState.mask !== mask || overlayState.version !== maskVersion) {
+        if (
+          overlayState.mask !== mask ||
+          overlayState.version !== maskVersion ||
+          overlayState.color !== maskColor
+        ) {
           writeMaskToRgba(
             mask,
             image.width,
             image.height,
-            DEFAULT_MASK_COLOR,
+            hexToRgb(maskColor),
             overlayState.imageData.data,
             255,
           );
           overlayState.ctx.putImageData(overlayState.imageData, 0, 0);
           overlayState.mask = mask;
           overlayState.version = maskVersion;
+          overlayState.color = maskColor;
         }
         ctx.save();
         ctx.globalAlpha = maskOpacity;
@@ -267,9 +298,10 @@ export function ImageCanvas({
         }
         ctx.closePath();
       }
-      ctx.fillStyle = 'rgba(245, 188, 51, 0.25)';
+      const [cr, cg, cb] = hexToRgb(contourColor);
+      ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, 0.25)`;
       ctx.fill('evenodd');
-      ctx.strokeStyle = '#f5bc33';
+      ctx.strokeStyle = contourColor;
       ctx.lineWidth = 2 / currentView.scale;
       ctx.stroke();
       ctx.restore();
@@ -328,6 +360,152 @@ export function ImageCanvas({
     ctx.lineWidth = 1 / currentView.scale;
     ctx.strokeRect(0, 0, image.width, image.height);
 
+    if (cutLineY !== null && Number.isFinite(cutLineY)) {
+      const s = currentView.scale;
+      const discardH = Math.max(0, image.height - cutLineY);
+      ctx.save();
+      if (discardH > 0) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+        ctx.fillRect(0, cutLineY, image.width, discardH);
+      }
+
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2 / s;
+      ctx.setLineDash([8 / s, 5 / s]);
+      ctx.beginPath();
+      ctx.moveTo(0, cutLineY);
+      ctx.lineTo(image.width, cutLineY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const pillW = 44 / s;
+      const pillH = 14 / s;
+      const pillR = pillH / 2;
+      const pillX = image.width / 2 - pillW / 2;
+      const pillY = cutLineY - pillH / 2;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(pillX, pillY, pillW, pillH, pillR);
+      } else {
+        ctx.rect(pillX, pillY, pillW, pillH);
+      }
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.lineWidth = 1.5 / s;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4 / s;
+      const gripHalf = 10 / s;
+      const gripOffset = 2.4 / s;
+      ctx.beginPath();
+      ctx.moveTo(image.width / 2 - gripHalf, cutLineY - gripOffset);
+      ctx.lineTo(image.width / 2 + gripHalf, cutLineY - gripOffset);
+      ctx.moveTo(image.width / 2 - gripHalf, cutLineY + gripOffset);
+      ctx.lineTo(image.width / 2 + gripHalf, cutLineY + gripOffset);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (mirrorX !== null && Number.isFinite(mirrorX)) {
+      const s = currentView.scale;
+      ctx.save();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      if (mirrorSideX === 'left') {
+        const w = Math.max(0, image.width - mirrorX);
+        if (w > 0) ctx.fillRect(mirrorX, 0, w, image.height);
+      } else if (mirrorX > 0) {
+        ctx.fillRect(0, 0, mirrorX, image.height);
+      }
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2 / s;
+      ctx.setLineDash([8 / s, 5 / s]);
+      ctx.beginPath();
+      ctx.moveTo(mirrorX, 0);
+      ctx.lineTo(mirrorX, image.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const pillW = 14 / s;
+      const pillH = 44 / s;
+      const pillX = mirrorX - pillW / 2;
+      const pillY = image.height / 2 - pillH / 2;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(pillX, pillY, pillW, pillH, pillW / 2);
+      } else {
+        ctx.rect(pillX, pillY, pillW, pillH);
+      }
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fill();
+      ctx.lineWidth = 1.5 / s;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4 / s;
+      const gripHalf = 10 / s;
+      const gripOffset = 2.4 / s;
+      ctx.beginPath();
+      ctx.moveTo(mirrorX - gripOffset, image.height / 2 - gripHalf);
+      ctx.lineTo(mirrorX - gripOffset, image.height / 2 + gripHalf);
+      ctx.moveTo(mirrorX + gripOffset, image.height / 2 - gripHalf);
+      ctx.lineTo(mirrorX + gripOffset, image.height / 2 + gripHalf);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (mirrorY !== null && Number.isFinite(mirrorY)) {
+      const s = currentView.scale;
+      ctx.save();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      if (mirrorSideY === 'top') {
+        const h = Math.max(0, image.height - mirrorY);
+        if (h > 0) ctx.fillRect(0, mirrorY, image.width, h);
+      } else if (mirrorY > 0) {
+        ctx.fillRect(0, 0, image.width, mirrorY);
+      }
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2 / s;
+      ctx.setLineDash([8 / s, 5 / s]);
+      ctx.beginPath();
+      ctx.moveTo(0, mirrorY);
+      ctx.lineTo(image.width, mirrorY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const pillW = 44 / s;
+      const pillH = 14 / s;
+      const pillX = image.width / 2 - pillW / 2;
+      const pillY = mirrorY - pillH / 2;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(pillX, pillY, pillW, pillH, pillH / 2);
+      } else {
+        ctx.rect(pillX, pillY, pillW, pillH);
+      }
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fill();
+      ctx.lineWidth = 1.5 / s;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4 / s;
+      const gripHalf = 10 / s;
+      const gripOffset = 2.4 / s;
+      ctx.beginPath();
+      ctx.moveTo(image.width / 2 - gripHalf, mirrorY - gripOffset);
+      ctx.lineTo(image.width / 2 + gripHalf, mirrorY - gripOffset);
+      ctx.moveTo(image.width / 2 - gripHalf, mirrorY + gripOffset);
+      ctx.lineTo(image.width / 2 + gripHalf, mirrorY + gripOffset);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const activeBox = dragBox ?? overlay?.box ?? null;
     if (activeBox) {
       const x = activeBox.x1;
@@ -384,8 +562,10 @@ export function ImageCanvas({
   }, [
     altHeld,
     brush,
+    contourColor,
     controlRings,
     cursorImgPos,
+    cutLineY,
     dragBox,
     hoveredEdge,
     hoveredVertex,
@@ -394,8 +574,13 @@ export function ImageCanvas({
     isHovering,
     isPanning,
     mask,
+    maskColor,
     maskOpacity,
     maskVersion,
+    mirrorSideX,
+    mirrorSideY,
+    mirrorX,
+    mirrorY,
     overlay,
     selectedVertex,
     showMask,
@@ -478,6 +663,14 @@ export function ImageCanvas({
         setIsDraggingVertex(false);
         onVertexDragEndRef.current?.();
       }
+      if (cutLineDragRef.current !== null) {
+        cutLineDragRef.current = null;
+        setIsDraggingCutLine(false);
+      }
+      if (mirrorDragRef.current !== null) {
+        mirrorDragRef.current = null;
+        setDraggingMirror(null);
+      }
       setIsPanning(false);
       setDragBox(null);
     };
@@ -532,6 +725,45 @@ export function ImageCanvas({
       setIsPanning(true);
       canvas.setPointerCapture(event.pointerId);
       return;
+    }
+
+    if (event.button === 0 && cutLineY !== null && onCutLineChange) {
+      const rect = canvas.getBoundingClientRect();
+      const imgPt = screenToImage(
+        viewRef.current,
+        event.clientX - rect.left,
+        event.clientY - rect.top,
+      );
+      if (Math.abs(imgPt.y - cutLineY) <= 10 / viewRef.current.scale) {
+        event.preventDefault();
+        cutLineDragRef.current = { pointerId: event.pointerId };
+        setIsDraggingCutLine(true);
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
+
+    if (
+      event.button === 0 &&
+      ((mirrorX !== null && onMirrorXChange) || (mirrorY !== null && onMirrorYChange))
+    ) {
+      const rect = canvas.getBoundingClientRect();
+      const imgPt = screenToImage(
+        viewRef.current,
+        event.clientX - rect.left,
+        event.clientY - rect.top,
+      );
+      const hitDist = 10 / viewRef.current.scale;
+      const dx = mirrorX !== null && onMirrorXChange ? Math.abs(imgPt.x - mirrorX) : Infinity;
+      const dy = mirrorY !== null && onMirrorYChange ? Math.abs(imgPt.y - mirrorY) : Infinity;
+      if (dx <= hitDist || dy <= hitDist) {
+        const axis: 'x' | 'y' = dx <= dy ? 'x' : 'y';
+        event.preventDefault();
+        mirrorDragRef.current = { axis, pointerId: event.pointerId };
+        setDraggingMirror(axis);
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
     }
 
     if (event.button === 0 && controlRings) {
@@ -648,6 +880,29 @@ export function ImageCanvas({
     const screenPt = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     const imgPt = screenToImage(viewRef.current, screenPt.x, screenPt.y);
 
+    if (cutLineDragRef.current && cutLineDragRef.current.pointerId === event.pointerId) {
+      const maxY = Math.max(1, image.height - 1);
+      const clampedY = Math.round(Math.max(1, Math.min(maxY, imgPt.y)) * 10) / 10;
+      setCursorImgPos({ x: Math.max(0, Math.min(image.width, imgPt.x)), y: clampedY });
+      onCutLineChange?.(clampedY);
+      return;
+    }
+
+    if (mirrorDragRef.current && mirrorDragRef.current.pointerId === event.pointerId) {
+      if (mirrorDragRef.current.axis === 'x') {
+        const maxX = Math.max(1, image.width - 1);
+        const clampedX = Math.round(Math.max(1, Math.min(maxX, imgPt.x)) * 10) / 10;
+        setCursorImgPos({ x: clampedX, y: Math.max(0, Math.min(image.height, imgPt.y)) });
+        onMirrorXChange?.(clampedX);
+      } else {
+        const maxY = Math.max(1, image.height - 1);
+        const clampedY = Math.round(Math.max(1, Math.min(maxY, imgPt.y)) * 10) / 10;
+        setCursorImgPos({ x: Math.max(0, Math.min(image.width, imgPt.x)), y: clampedY });
+        onMirrorYChange?.(clampedY);
+      }
+      return;
+    }
+
     if (vertexDragRef.current && vertexDragRef.current.pointerId === event.pointerId) {
       const vd = vertexDragRef.current;
       const clamped = clampToImage(imgPt, image.width, image.height);
@@ -675,6 +930,24 @@ export function ImageCanvas({
         const b = clampToImage(imgPt, image.width, image.height);
         setDragBox(normalizeBox(a, b));
       }
+    }
+
+    if (cutLineY !== null && !spacePressed && onCutLineChange) {
+      setIsHoveringCutLine(Math.abs(imgPt.y - cutLineY) <= 10 / viewRef.current.scale);
+    } else if (isHoveringCutLine) {
+      setIsHoveringCutLine(false);
+    }
+
+    if (
+      !spacePressed &&
+      ((mirrorX !== null && onMirrorXChange) || (mirrorY !== null && onMirrorYChange))
+    ) {
+      const hitDist = 10 / viewRef.current.scale;
+      const dx = mirrorX !== null && onMirrorXChange ? Math.abs(imgPt.x - mirrorX) : Infinity;
+      const dy = mirrorY !== null && onMirrorYChange ? Math.abs(imgPt.y - mirrorY) : Infinity;
+      setHoveredMirror(dx <= hitDist || dy <= hitDist ? (dx <= dy ? 'x' : 'y') : null);
+    } else if (hoveredMirror !== null) {
+      setHoveredMirror(null);
     }
 
     if (controlRings && !spacePressed) {
@@ -706,6 +979,24 @@ export function ImageCanvas({
       }
       panStateRef.current = null;
       setIsPanning(false);
+      return;
+    }
+
+    if (cutLineDragRef.current && cutLineDragRef.current.pointerId === event.pointerId) {
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      cutLineDragRef.current = null;
+      setIsDraggingCutLine(false);
+      return;
+    }
+
+    if (mirrorDragRef.current && mirrorDragRef.current.pointerId === event.pointerId) {
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      mirrorDragRef.current = null;
+      setDraggingMirror(null);
       return;
     }
 
@@ -766,6 +1057,14 @@ export function ImageCanvas({
     if (panStateRef.current?.pointerId === event.pointerId) {
       panStateRef.current = null;
       setIsPanning(false);
+    }
+    if (cutLineDragRef.current?.pointerId === event.pointerId) {
+      cutLineDragRef.current = null;
+      setIsDraggingCutLine(false);
+    }
+    if (mirrorDragRef.current?.pointerId === event.pointerId) {
+      mirrorDragRef.current = null;
+      setDraggingMirror(null);
     }
     if (vertexDragRef.current?.pointerId === event.pointerId) {
       vertexDragRef.current = null;
@@ -853,7 +1152,13 @@ export function ImageCanvas({
     ? 'grabbing'
     : spacePressed
       ? 'grab'
-      : controlRings
+      : isDraggingCutLine || isHoveringCutLine
+        ? 'ns-resize'
+        : draggingMirror === 'x' || hoveredMirror === 'x'
+          ? 'ew-resize'
+          : draggingMirror === 'y' || hoveredMirror === 'y'
+            ? 'ns-resize'
+            : controlRings
         ? isDraggingVertex
           ? 'grabbing'
           : hoveredVertex
@@ -908,6 +1213,8 @@ export function ImageCanvas({
           onPointerLeave={() => {
             hoveredRef.current = false;
             setIsHovering(false);
+            setIsHoveringCutLine(false);
+            setHoveredMirror(null);
             setCursorImgPos(null);
             setHoveredVertex(null);
             setHoveredEdge(null);

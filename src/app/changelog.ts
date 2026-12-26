@@ -7,6 +7,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.6.0',
+    date: '2026-12-26',
+    title: 'SVG import, symmetry, flat base cut & rotation',
+    changes: [
+      'Direct SVG import: added a Choose SVG button (and .svg drag-and-drop) on Upload to jump straight to Step 3.',
+      'Flat base cut: added a draggable horizontal cut line and height slider on Step 3 for flat meeple feet.',
+      'Symmetry mirror lines: added draggable vertical (Left/Right) and horizontal (Top/Bottom) mirror axes on Step 3 for symmetric contours.',
+      'Image rotation: added 90° CCW/CW buttons and a -45°..+45° Straighten slider on Step 2.',
+      'Custom mask & contour colors: added color swatches and a custom color picker for the selection mask (Step 2) and vector contour (Step 3).',
+    ],
+  },
+  {
     version: '0.5.0',
     date: '2026-12-26',
     title: 'Initial board-game tabletop release',

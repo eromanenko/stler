@@ -1,5 +1,8 @@
 import { chaikinClosed } from './chaikin';
+import { clipRingsBelowY } from './clipHorizontal';
 import { traceContours } from './marchingSquares';
+import { applyMirrors } from './mirror';
+import type { MirrorConfig } from './mirror';
 import { filterDegenerate } from './polygon';
 import { simplifyClosed } from './simplify';
 import { buildSvgDocument, ringsToPathData } from './toSvg';
@@ -51,6 +54,8 @@ export function buildVectorFromControlRings(
   h: number,
   smoothing: number,
   outputScale = 1,
+  clipMaxY: number | null = null,
+  mirror: MirrorConfig | null = null,
 ): VectorResult {
   const fullWidth = Math.max(1, Math.round(w * outputScale));
   const fullHeight = Math.max(1, Math.round(h * outputScale));
@@ -70,7 +75,9 @@ export function buildVectorFromControlRings(
     const curve = chaikinClosed(ring, smoothing);
     return smoothing > 0 ? simplifyClosed(curve, 0.05) : curve;
   });
-  const rings = filterDegenerate(smoothed, 1);
+  const mirrored = mirror ? applyMirrors(smoothed, mirror) : smoothed;
+  const clipped = clipMaxY !== null ? clipRingsBelowY(mirrored, clipMaxY) : mirrored;
+  const rings = filterDegenerate(clipped, 1);
 
   if (rings.length === 0) {
     return {
@@ -124,7 +131,17 @@ export function vectorizeMask(
   h: number,
   options: VectorizeOptions,
   outputScale = 1,
+  clipMaxY: number | null = null,
+  mirror: MirrorConfig | null = null,
 ): VectorResult {
   const controlRings = extractControlRings(mask, w, h, options.epsilon, options.minArea ?? 4);
-  return buildVectorFromControlRings(controlRings, w, h, options.smoothing, outputScale);
+  return buildVectorFromControlRings(
+    controlRings,
+    w,
+    h,
+    options.smoothing,
+    outputScale,
+    clipMaxY,
+    mirror,
+  );
 }

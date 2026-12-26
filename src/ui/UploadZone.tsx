@@ -3,11 +3,14 @@ import type { ChangeEvent, DragEvent } from 'react';
 import { EXAMPLES } from '../app/examples';
 import { ACCEPTED_TYPES, loadImageFile } from '../app/imageLoader';
 import { useStore } from '../state/store';
-import { ImageIcon, MeepleLogo } from './Icons';
+import { isSvgFile, loadSvgFile } from '../vector/parseSvg';
+import { ImageIcon, MeepleLogo, VectorIcon } from './Icons';
 
 export function UploadZone() {
   const setImage = useStore((state) => state.setImage);
+  const setImportedSvg = useStore((state) => state.setImportedSvg);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const svgInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -29,6 +32,23 @@ export function UploadZone() {
       }
     },
     [setImage],
+  );
+
+  const handleSvgFile = useCallback(
+    async (file: File) => {
+      setError(null);
+      setIsLoading(true);
+      try {
+        const loaded = await loadSvgFile(file);
+        setImportedSvg(loaded.image, loaded.rings);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Could not load SVG';
+        setError(message);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [setImportedSvg],
   );
 
   useEffect(() => {
@@ -86,7 +106,11 @@ export function UploadZone() {
     setIsDragging(false);
     const file = event.dataTransfer.files[0];
     if (file) {
-      void handleFile(file);
+      if (isSvgFile(file)) {
+        void handleSvgFile(file);
+      } else {
+        void handleFile(file);
+      }
     }
   };
 
@@ -95,6 +119,14 @@ export function UploadZone() {
     event.target.value = '';
     if (file) {
       void handleFile(file);
+    }
+  };
+
+  const onSvgInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) {
+      void handleSvgFile(file);
     }
   };
 
@@ -131,7 +163,7 @@ export function UploadZone() {
         <MeepleLogo size={72} />
         <h2 className="upload-title">Turn your image into a 3D-ready token or meeple</h2>
         <p className="upload-hint">
-          Drop an image, paste from clipboard, or choose a file (PNG, JPG, WEBP)
+          Drop an image or SVG, paste from clipboard, or choose a file (PNG, JPG, WEBP, SVG)
         </p>
         <input
           ref={inputRef}
@@ -140,15 +172,33 @@ export function UploadZone() {
           className="visually-hidden"
           onChange={onInputChange}
         />
-        <button
-          type="button"
-          className="btn btn-cream"
-          disabled={isLoading}
-          onClick={() => inputRef.current?.click()}
-        >
-          <ImageIcon size={18} />
-          <span>{isLoading ? 'Loading…' : 'Choose image'}</span>
-        </button>
+        <input
+          ref={svgInputRef}
+          type="file"
+          accept=".svg,image/svg+xml"
+          className="visually-hidden"
+          onChange={onSvgInputChange}
+        />
+        <div className="upload-actions">
+          <button
+            type="button"
+            className="btn btn-cream"
+            disabled={isLoading}
+            onClick={() => inputRef.current?.click()}
+          >
+            <ImageIcon size={18} />
+            <span>{isLoading ? 'Loading…' : 'Choose image'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-espresso"
+            disabled={isLoading}
+            onClick={() => svgInputRef.current?.click()}
+          >
+            <VectorIcon size={18} />
+            <span>Choose SVG</span>
+          </button>
+        </div>
         {error && (
           <p className="upload-error" role="alert">
             {error}

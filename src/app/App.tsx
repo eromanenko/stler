@@ -22,6 +22,7 @@ export default function App() {
   const image = useStore((state) => state.image);
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
+  const importedSvgRings = useStore((state) => state.importedSvgRings);
   const setStep = useStore((state) => state.setStep);
   const reset = useStore((state) => state.reset);
 
@@ -38,8 +39,8 @@ export default function App() {
 
   const isStepEnabled = (id: Step): boolean => {
     if (id === 'upload') return true;
-    if (id === 'select') return image !== null;
-    return image !== null && hasMask;
+    if (id === 'select') return image !== null && importedSvgRings === null;
+    return image !== null && (hasMask || importedSvgRings !== null);
   };
 
   const handleStepClick = (id: Step) => {

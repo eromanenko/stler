@@ -10,6 +10,8 @@ import {
   WaterDropIcon,
 } from '../ui/Icons';
 import { MascotCallout } from '../ui/MascotCallout';
+import { filterDegenerate } from '../vector/polygon';
+import { simplifyClosed } from '../vector/simplify';
 import { buildVectorFromControlRings, vectorizeMask } from '../vector/vectorize';
 import { geometryToBinaryStl } from './exportStl';
 import { extrudeSvg } from './extrude';
@@ -21,8 +23,11 @@ export function StlStep() {
   const image = useStore((state) => state.image);
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
+  const importedSvgRings = useStore((state) => state.importedSvgRings);
   const vectorSettings = useStore((state) => state.vectorSettings);
   const editedControlRings = useStore((state) => state.editedControlRings);
+  const flatBaseY = useStore((state) => state.flatBaseY);
+  const mirror = useStore((state) => state.mirror);
   const stlSettings = useStore((state) => state.stlSettings);
   const setStlSettings = useStore((state) => state.setStlSettings);
   const setStep = useStore((state) => state.setStep);
@@ -40,6 +45,26 @@ export function StlStep() {
         image.height,
         vectorSettings.smoothing,
         outputScale,
+        flatBaseY,
+        mirror,
+      );
+    }
+    if (importedSvgRings) {
+      const rings =
+        vectorSettings.epsilon > 0
+          ? filterDegenerate(
+              importedSvgRings.map((ring) => simplifyClosed(ring, vectorSettings.epsilon)),
+              1,
+            )
+          : importedSvgRings;
+      return buildVectorFromControlRings(
+        rings,
+        image.width,
+        image.height,
+        vectorSettings.smoothing,
+        outputScale,
+        flatBaseY,
+        mirror,
       );
     }
     if (!mask || maskVersion < 0) return null;
@@ -52,12 +77,17 @@ export function StlStep() {
         smoothing: vectorSettings.smoothing,
       },
       outputScale,
+      flatBaseY,
+      mirror,
     );
   }, [
     image,
     mask,
     maskVersion,
+    importedSvgRings,
     editedControlRings,
+    flatBaseY,
+    mirror,
     vectorSettings.epsilon,
     vectorSettings.smoothing,
   ]);

@@ -5,6 +5,10 @@ export const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 const ACCEPTED_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
 let nextImageId = 1;
 
+export function allocateImageId(): number {
+  return nextImageId++;
+}
+
 export interface ProcessingSize {
   width: number;
   height: number;
@@ -82,7 +86,7 @@ export async function loadImageFile(file: File): Promise<LoadedImage> {
     const imageData = ctx.getImageData(0, 0, width, height);
 
     return {
-      id: nextImageId++,
+      id: allocateImageId(),
       name: stripExtension(file.name),
       originalWidth,
       originalHeight,

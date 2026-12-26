@@ -11,16 +11,17 @@ describe('App', () => {
   it('renders STLer heading and workflow steps', () => {
     render(<App />);
     expect(screen.getByText('STLer')).toBeInTheDocument();
-    expect(screen.getByText('v0.5.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.6.0')).toBeInTheDocument();
     expect(screen.getByText('Upload')).toBeInTheDocument();
     expect(screen.getByText('Select')).toBeInTheDocument();
     expect(screen.getByText('SVG')).toBeInTheDocument();
     expect(screen.getByText('STL')).toBeInTheDocument();
   });
 
-  it('shows the upload zone with Choose image button when no image is loaded', () => {
+  it('shows the upload zone with Choose image and Choose SVG buttons when no image is loaded', () => {
     render(<App />);
     expect(screen.getByRole('button', { name: 'Choose image' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose SVG' })).toBeInTheDocument();
   });
 
   it('renders example image buttons in the upload zone', () => {
@@ -73,12 +74,59 @@ describe('App', () => {
     expect(useStore.getState().step).toBe('svg');
   });
 
+  it('jumps directly to SVG step when an SVG is imported and disables Select step', () => {
+    render(<App />);
+
+    const svgImage = {
+      id: 99,
+      name: 'token',
+      originalWidth: 100,
+      originalHeight: 100,
+      width: 200,
+      height: 200,
+      scale: 1,
+      canvas: document.createElement('canvas'),
+      imageData: {
+        width: 200,
+        height: 200,
+        data: new Uint8ClampedArray(0),
+      } as ImageData,
+    } as LoadedImage;
+    const rings = [
+      [
+        { x: 48, y: 48 },
+        { x: 148, y: 48 },
+        { x: 148, y: 148 },
+        { x: 48, y: 148 },
+      ],
+    ];
+
+    act(() => {
+      useStore.getState().setImportedSvg(svgImage, rings);
+    });
+
+    expect(useStore.getState().step).toBe('svg');
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Select' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'SVG' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'STL' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '← Back to selection' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Show mask')).not.toBeInTheDocument();
+  });
+
   it('opens and closes the version history popup when clicking the version pill', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Version 0.5.0 history' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Version 0.6.0 history' }));
 
-    expect(screen.getByRole('dialog', { name: 'Version History' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Version History' });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByText('SVG import, symmetry, flat base cut & rotation')).toBeInTheDocument();
     expect(screen.getByText('Initial board-game tabletop release')).toBeInTheDocument();
+
+    const versions = Array.from(dialog.querySelectorAll('.changelog-version')).map(
+      (el) => el.textContent,
+    );
+    expect(versions).toEqual(['v0.6.0', 'v0.5.0']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: 'Version History' })).not.toBeInTheDocument();

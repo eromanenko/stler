@@ -92,23 +92,26 @@ Data flow: `ImageBitmap → (worker) embeddings → mask (W×H Uint8) → contou
 
 ## Backlog (ordered from simplest to most complex)
 
-1. **Change color of contour and mask fill** *(Easy)*
+1. **Change color of contour and mask fill** *(Done)*
    - Swatch presets / color picker in the Select panel (mask overlay color) and SVG panel (contour stroke & fill color), stored in Zustand so high-contrast colors can be chosen against blue/yellow/red figures.
 
-2. **Animated hint mascot** *(Easy)*
+2. **Animated hint mascot** *(Done)*
    - Pure CSS animations on `MeepleMascot`: gentle idle bobbing, periodic eye blink, and a subtle happy hop on step transitions (respecting `prefers-reduced-motion`).
 
-3. **Rotate loaded image** *(Easy–Medium)*
+3. **Rotate loaded image** *(Done)*
    - Rotate the loaded image canvas (90° CW/CCW buttons, plus optional fine-angle slider e.g. `-45°..+45°` for straightening tilted photos), resetting mask/embeddings cleanly when rotated.
 
-4. **Choose SVG button near Choose image (jump to Step 3)** *(Medium)*
-   - Add a **Choose SVG** button next to **Choose image** on Step 1. Parse the uploaded `.svg` via `svgToShapes` → extract outer contours & holes into `editedControlRings` (in SVG coordinates) and allow Step 3 (SVG) and Step 4 (STL) to work cleanly without a raster background image.
+4. **Choose SVG button near Choose image (jump to Step 3)** *(Done)*
+   - Add a **Choose SVG** button next to **Choose image** on Step 1. Parse the uploaded `.svg` via `svgToShapes` → extract outer contours & holes into `importedSvgRings` (in SVG coordinates) and allow Step 3 (SVG) and Step 4 (STL) to work cleanly without a raster background image.
 
-5. **Cut SVG by horizontal line for flat meeple feet** *(Medium)*
-   - Interactive draggable horizontal cut line (`y = cutY`) on Step 3 that slices all contours against the half-plane `y <= cutY` via Sutherland–Hodgman polygon clipping (applied post-Chaikin or with sharp cut corners preserved so the flat base is not rounded).
+5. **Cut SVG by horizontal line for flat meeple feet** *(Done)*
+   - Interactive draggable horizontal cut line (`y = cutY`) on Step 3 that slices all contours against the half-plane `y <= cutY` via exact half-plane polygon clipping (applied post-Chaikin so the flat base is not rounded).
 
-6. **Manually draw contour** *(Medium–Hard)*
+6. **Vertical & horizontal mirror lines for symmetric contours** *(Done)*
+   - Interactive vertical and/or horizontal mirror axis lines on Step 3 that reflect one half of the contour across the axis to produce a perfectly symmetric outline (with side toggle, e.g. mirror left→right or right→left, top→bottom or bottom→top).
+
+7. **Manually draw contour** *(Medium–Hard)*
    - Interactive polygon/pen drawing mode (click to place vertices, close on first vertex or `Enter`; optional freehand stroke simplified with Douglas–Peucker), supporting both new outer contours and interior holes (`fill-rule="evenodd"`).
 
-7. **Edit SVG — Shift + drag to create an arc** *(Hard)*
+8. **Edit SVG — Shift + drag to create an arc** *(Hard)*
    - Upgrade contour representation from pure polylines (`Pt[]`) to typed segments (`line` / `arc` or quadratic Bézier `Q`), enabling `Shift + drag` on an edge to bend it into a smooth arc, with full support in canvas rendering, hit-testing, undo/redo, SVG export (`A`/`Q` commands), and STL extrusion.

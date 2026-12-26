@@ -59,50 +59,61 @@ export function MeepleMascot({ className, size = 76 }: IconProps) {
       aria-hidden="true"
     >
       {/* Shadow */}
-      <ellipse cx="156" cy="396" rx="135" ry="20" fill="rgba(22, 11, 5, 0.45)" />
-      {/* Mascot body from examples/maskot.svg */}
-      <path
-        d={MEEPLE_PATH}
-        fill="url(#mascotGold)"
-        stroke="#2b170a"
-        strokeWidth="15"
-        strokeLinejoin="round"
+      <ellipse
+        className="mascot-shadow"
+        cx="156"
+        cy="396"
+        rx="135"
+        ry="20"
+        fill="rgba(22, 11, 5, 0.45)"
       />
-      <path
-        d="M126 18 L188 18"
-        stroke="#fff3c4"
-        strokeWidth="10"
-        strokeLinecap="round"
-        opacity="0.65"
-      />
-      {/* Cute face under the hat brim */}
-      <circle cx="132" cy="125" r="10" fill="#2b170a" />
-      <circle cx="180" cy="125" r="10" fill="#2b170a" />
-      <path
-        d="M138 142 C146 151 166 151 174 142"
-        stroke="#2b170a"
-        strokeWidth="9"
-        strokeLinecap="round"
-      />
-      <ellipse cx="113" cy="136" rx="12" ry="6.5" fill="#e87938" opacity="0.5" />
-      <ellipse cx="199" cy="136" rx="12" ry="6.5" fill="#e87938" opacity="0.5" />
-      {/* Mini print bed card held near right hand */}
-      <g transform="translate(280 135) rotate(12)">
-        <rect
-          x="0"
-          y="0"
-          width="84"
-          height="64"
-          rx="12"
-          fill="#2d3340"
+      <g className="mascot-body">
+        {/* Mascot body from examples/maskot.svg */}
+        <path
+          d={MEEPLE_PATH}
+          fill="url(#mascotGold)"
           stroke="#2b170a"
-          strokeWidth="10"
+          strokeWidth="15"
+          strokeLinejoin="round"
         />
         <path
-          d="M14 22H70M14 42H70M32 10V54M52 10V54"
-          stroke="#64748b"
-          strokeWidth="4.5"
+          d="M126 18 L188 18"
+          stroke="#fff3c4"
+          strokeWidth="10"
+          strokeLinecap="round"
+          opacity="0.65"
         />
+        {/* Cute face under the hat brim */}
+        <circle className="mascot-eye" cx="132" cy="125" r="10" fill="#2b170a" />
+        <circle className="mascot-eye" cx="180" cy="125" r="10" fill="#2b170a" />
+        <path
+          d="M138 142 C146 151 166 151 174 142"
+          stroke="#2b170a"
+          strokeWidth="9"
+          strokeLinecap="round"
+        />
+        <ellipse cx="113" cy="136" rx="12" ry="6.5" fill="#e87938" opacity="0.5" />
+        <ellipse cx="199" cy="136" rx="12" ry="6.5" fill="#e87938" opacity="0.5" />
+        {/* Mini print bed card held near right hand */}
+        <g transform="translate(280 135) rotate(12)">
+          <g className="mascot-card">
+            <rect
+              x="0"
+              y="0"
+              width="84"
+              height="64"
+              rx="12"
+              fill="#2d3340"
+              stroke="#2b170a"
+              strokeWidth="10"
+            />
+            <path
+              d="M14 22H70M14 42H70M32 10V54M52 10V54"
+              stroke="#64748b"
+              strokeWidth="4.5"
+            />
+          </g>
+        </g>
       </g>
       <defs>
         <linearGradient
@@ -190,6 +201,37 @@ export function ImageIcon({ size = 18 }: IconProps) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+export function VectorIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4.5 17.5C6.5 9.5 10.5 6.5 12 6.5s5.5 3 7.5 11"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path d="M4.5 6.5h15" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2 2" />
+      <rect
+        x="2.5"
+        y="16"
+        width="4"
+        height="4"
+        rx="1"
+        fill="currentColor"
+      />
+      <rect
+        x="17.5"
+        y="16"
+        width="4"
+        height="4"
+        rx="1"
+        fill="currentColor"
+      />
+      <circle cx="12" cy="6.5" r="2.2" fill="currentColor" />
     </svg>
   );
 }

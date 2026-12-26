@@ -1,5 +1,8 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { rotateLoadedImage, splitRotationAngle } from '../app/imageRotate';
+import { MASK_COLOR_PRESETS } from '../app/colors';
 import { useStore } from '../state/store';
+import { ColorSwatchPicker } from '../ui/ColorSwatchPicker';
 import { RedoIcon, RefreshIcon, SparklesIcon, UndoIcon } from '../ui/Icons';
 import { MascotCallout } from '../ui/MascotCallout';
 import { SelectionStatusText } from '../ui/SelectionControls';
@@ -8,15 +11,41 @@ import { useRefine } from './useRefine';
 import { useSelection } from './useSelection';
 
 export function SelectStep() {
+  const sourceImage = useStore((state) => state.sourceImage);
+  const imageRotationDeg = useStore((state) => state.imageRotationDeg);
+  const setRotatedImage = useStore((state) => state.setRotatedImage);
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
   const maskOpacity = useStore((state) => state.maskOpacity);
   const setMaskOpacity = useStore((state) => state.setMaskOpacity);
+  const maskColor = useStore((state) => state.maskColor);
+  const setMaskColor = useStore((state) => state.setMaskColor);
   const setStep = useStore((state) => state.setStep);
   const reset = useStore((state) => state.reset);
 
   const selection = useSelection();
   const refine = useRefine({ commitIfActive: selection.commitIfActive });
+
+  const { base90, fine } = splitRotationAngle(imageRotationDeg);
+  const [sliderFine, setSliderFine] = useState(fine);
+
+  useEffect(() => {
+    if (!sourceImage || sliderFine === fine) return;
+    const timer = window.setTimeout(() => {
+      const nextAngle = base90 + sliderFine;
+      selection.commitIfActive();
+      const rotated = rotateLoadedImage(sourceImage, nextAngle);
+      setRotatedImage(rotated, nextAngle);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [base90, fine, selection, setRotatedImage, sliderFine, sourceImage]);
+
+  const applyRotation = (nextAngle: number) => {
+    if (!sourceImage) return;
+    selection.commitIfActive();
+    const rotated = rotateLoadedImage(sourceImage, nextAngle);
+    setRotatedImage(rotated, nextAngle);
+  };
 
   const hasForeground = useMemo(() => {
     if (!mask || maskVersion < 0) return false;
@@ -163,6 +192,59 @@ export function SelectStep() {
           </div>
         )}
 
+        {sourceImage && (
+          <>
+            <hr className="card-divider" />
+            <div className="card-section">
+              <span className="slider-header">
+                <span className="card-label">Rotate Image</span>
+                {imageRotationDeg !== 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-parchment btn-sm"
+                    onClick={() => applyRotation(0)}
+                  >
+                    Reset
+                  </button>
+                )}
+              </span>
+              <div className="action-pair">
+                <button
+                  type="button"
+                  className="btn btn-parchment btn-sm"
+                  aria-label="Rotate 90 degrees counter-clockwise"
+                  onClick={() => applyRotation(imageRotationDeg - 90)}
+                >
+                  ↺ 90°
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-parchment btn-sm"
+                  aria-label="Rotate 90 degrees clockwise"
+                  onClick={() => applyRotation(imageRotationDeg + 90)}
+                >
+                  ↻ 90°
+                </button>
+              </div>
+              <label className="slider-row">
+                <span className="slider-header">
+                  <span>Straighten</span>
+                  <span className="slider-value">{base90 + sliderFine}°</span>
+                </span>
+                <input
+                  type="range"
+                  min={-45}
+                  max={45}
+                  step={1}
+                  value={sliderFine}
+                  aria-label="Straighten angle"
+                  onChange={(e) => setSliderFine(Number(e.target.value))}
+                />
+              </label>
+            </div>
+          </>
+        )}
+
         <hr className="card-divider" />
 
         <div className="card-section">
@@ -217,6 +299,13 @@ export function SelectStep() {
             onChange={(e) => setMaskOpacity(Number(e.target.value) / 100)}
           />
         </label>
+
+        <ColorSwatchPicker
+          label="Mask color"
+          value={maskColor}
+          presets={MASK_COLOR_PRESETS}
+          onChange={setMaskColor}
+        />
 
         <SelectionStatusText
           status={selection.status}

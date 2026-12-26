@@ -4,12 +4,17 @@ import { downloadText } from '../app/download';
 import { useDebouncedValue } from '../app/useDebouncedValue';
 import { ImageCanvas } from '../selection/ImageCanvas';
 import type { VertexSelection } from '../selection/ImageCanvas';
+import { computeBoundsFromRings } from '../selection/viewTransform';
 import { createHistory, pushState, redoState, undoState } from '../state/history';
 import type { History } from '../state/history';
+import { CONTOUR_COLOR_PRESETS } from '../app/colors';
 import { useStore } from '../state/store';
+import { ColorSwatchPicker } from '../ui/ColorSwatchPicker';
 import { CubeIcon, DownloadIcon, RedoIcon, RefreshIcon, SlidersIcon, UndoIcon } from '../ui/Icons';
 import { MascotCallout } from '../ui/MascotCallout';
 import { cloneRings, insertVertex, moveVertex, removeVertex } from './editRings';
+import { filterDegenerate } from './polygon';
+import { simplifyClosed } from './simplify';
 import type { Pt, Ring } from './types';
 import { buildVectorFromControlRings, extractControlRings } from './vectorize';
 
@@ -17,10 +22,17 @@ export function SvgStep() {
   const image = useStore((state) => state.image);
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
+  const importedSvgRings = useStore((state) => state.importedSvgRings);
   const vectorSettings = useStore((state) => state.vectorSettings);
   const editedControlRings = useStore((state) => state.editedControlRings);
+  const flatBaseY = useStore((state) => state.flatBaseY);
+  const mirror = useStore((state) => state.mirror);
+  const contourColor = useStore((state) => state.contourColor);
+  const setContourColor = useStore((state) => state.setContourColor);
   const setVectorSettings = useStore((state) => state.setVectorSettings);
   const setEditedControlRings = useStore((state) => state.setEditedControlRings);
+  const setFlatBaseY = useStore((state) => state.setFlatBaseY);
+  const setMirror = useStore((state) => state.setMirror);
   const setStep = useStore((state) => state.setStep);
   const reset = useStore((state) => state.reset);
 
@@ -40,11 +52,21 @@ export function SvgStep() {
   const debouncedSettings = useDebouncedValue(vectorSettings, 120);
 
   const autoControlRings = useMemo(() => {
-    if (!image || !mask || maskVersion < 0) return [];
+    if (!image) return [];
+    if (importedSvgRings) {
+      if (debouncedSettings.epsilon <= 0) return importedSvgRings;
+      return filterDegenerate(
+        importedSvgRings.map((ring) => simplifyClosed(ring, debouncedSettings.epsilon)),
+        1,
+      );
+    }
+    if (!mask || maskVersion < 0) return [];
     return extractControlRings(mask, image.width, image.height, debouncedSettings.epsilon);
-  }, [image, mask, maskVersion, debouncedSettings.epsilon]);
+  }, [image, importedSvgRings, mask, maskVersion, debouncedSettings.epsilon]);
 
   const activeControlRings = editedControlRings ?? autoControlRings;
+
+  const contourBounds = useMemo(() => computeBoundsFromRings(activeControlRings), [activeControlRings]);
 
   const result = useMemo(() => {
     if (!image || activeControlRings.length === 0) return null;
@@ -55,8 +77,10 @@ export function SvgStep() {
       image.height,
       debouncedSettings.smoothing,
       outputScale,
+      flatBaseY,
+      mirror,
     );
-  }, [image, activeControlRings, debouncedSettings.smoothing]);
+  }, [image, activeControlRings, debouncedSettings.smoothing, flatBaseY, mirror]);
 
   const pushEditSnapshot = useCallback((snapshot: Ring[] | null) => {
     setEditHistory((prev) => pushState(prev, snapshot ? cloneRings(snapshot) : null));
@@ -232,14 +256,179 @@ export function SvgStep() {
           <span>Edit points</span>
         </label>
 
+        <ColorSwatchPicker
+          label="Contour color"
+          value={contourColor}
+          presets={CONTOUR_COLOR_PRESETS}
+          onChange={setContourColor}
+        />
+
+        {!importedSvgRings && (
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={showMask}
+              onChange={(e) => setShowMask(e.target.checked)}
+            />
+            <span>Show mask</span>
+          </label>
+        )}
+
         <label className="checkbox-label">
           <input
             type="checkbox"
-            checked={showMask}
-            onChange={(e) => setShowMask(e.target.checked)}
+            checked={flatBaseY !== null}
+            disabled={activeControlRings.length === 0}
+            onChange={(e) => {
+              if (!e.target.checked) {
+                setFlatBaseY(null);
+                return;
+              }
+              const defaultY = contourBounds
+                ? Math.round((contourBounds.maxY - (contourBounds.maxY - contourBounds.minY) * 0.06) * 10) / 10
+                : Math.round(image.height * 0.9);
+              setFlatBaseY(defaultY);
+            }}
           />
-          <span>Show mask</span>
+          <span>Flat base cut</span>
         </label>
+
+        {flatBaseY !== null && contourBounds && (
+          <label className="slider-row">
+            <span className="slider-header">
+              <span>Cut height</span>
+              <span className="slider-value">y = {flatBaseY.toFixed(1)} px</span>
+            </span>
+            <input
+              type="range"
+              min={Math.ceil(contourBounds.minY + 1)}
+              max={Math.max(Math.ceil(contourBounds.minY + 2), Math.floor(contourBounds.maxY))}
+              step={0.5}
+              value={Math.min(
+                Math.max(Math.ceil(contourBounds.minY + 2), Math.floor(contourBounds.maxY)),
+                Math.max(Math.ceil(contourBounds.minY + 1), flatBaseY),
+              )}
+              aria-label="Flat base cut height"
+              onChange={(e) => setFlatBaseY(Number(e.target.value))}
+            />
+          </label>
+        )}
+
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={mirror.verticalX !== null}
+            disabled={activeControlRings.length === 0}
+            onChange={(e) => {
+              if (!e.target.checked) {
+                setMirror({ verticalX: null });
+                return;
+              }
+              const defaultX = contourBounds
+                ? Math.round(((contourBounds.minX + contourBounds.maxX) / 2) * 10) / 10
+                : Math.round(image.width / 2);
+              setMirror({ verticalX: defaultX });
+            }}
+          />
+          <span>Vertical mirror</span>
+        </label>
+
+        {mirror.verticalX !== null && contourBounds && (
+          <div className="card-section">
+            <div className="segmented" role="group" aria-label="Vertical mirror direction">
+              <button
+                type="button"
+                className={mirror.verticalSide === 'left' ? 'seg-btn active' : 'seg-btn'}
+                onClick={() => setMirror({ verticalSide: 'left' })}
+              >
+                Left → Right
+              </button>
+              <button
+                type="button"
+                className={mirror.verticalSide === 'right' ? 'seg-btn active' : 'seg-btn'}
+                onClick={() => setMirror({ verticalSide: 'right' })}
+              >
+                Right → Left
+              </button>
+            </div>
+            <label className="slider-row">
+              <span className="slider-header">
+                <span>Mirror X</span>
+                <span className="slider-value">x = {mirror.verticalX.toFixed(1)} px</span>
+              </span>
+              <input
+                type="range"
+                min={Math.ceil(contourBounds.minX + 1)}
+                max={Math.max(Math.ceil(contourBounds.minX + 2), Math.floor(contourBounds.maxX - 1))}
+                step={0.5}
+                value={Math.min(
+                  Math.max(Math.ceil(contourBounds.minX + 2), Math.floor(contourBounds.maxX - 1)),
+                  Math.max(Math.ceil(contourBounds.minX + 1), mirror.verticalX),
+                )}
+                aria-label="Vertical mirror axis"
+                onChange={(e) => setMirror({ verticalX: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+        )}
+
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={mirror.horizontalY !== null}
+            disabled={activeControlRings.length === 0}
+            onChange={(e) => {
+              if (!e.target.checked) {
+                setMirror({ horizontalY: null });
+                return;
+              }
+              const defaultY = contourBounds
+                ? Math.round(((contourBounds.minY + contourBounds.maxY) / 2) * 10) / 10
+                : Math.round(image.height / 2);
+              setMirror({ horizontalY: defaultY });
+            }}
+          />
+          <span>Horizontal mirror</span>
+        </label>
+
+        {mirror.horizontalY !== null && contourBounds && (
+          <div className="card-section">
+            <div className="segmented" role="group" aria-label="Horizontal mirror direction">
+              <button
+                type="button"
+                className={mirror.horizontalSide === 'top' ? 'seg-btn active' : 'seg-btn'}
+                onClick={() => setMirror({ horizontalSide: 'top' })}
+              >
+                Top → Bottom
+              </button>
+              <button
+                type="button"
+                className={mirror.horizontalSide === 'bottom' ? 'seg-btn active' : 'seg-btn'}
+                onClick={() => setMirror({ horizontalSide: 'bottom' })}
+              >
+                Bottom → Top
+              </button>
+            </div>
+            <label className="slider-row">
+              <span className="slider-header">
+                <span>Mirror Y</span>
+                <span className="slider-value">y = {mirror.horizontalY.toFixed(1)} px</span>
+              </span>
+              <input
+                type="range"
+                min={Math.ceil(contourBounds.minY + 1)}
+                max={Math.max(Math.ceil(contourBounds.minY + 2), Math.floor(contourBounds.maxY - 1))}
+                step={0.5}
+                value={Math.min(
+                  Math.max(Math.ceil(contourBounds.minY + 2), Math.floor(contourBounds.maxY - 1)),
+                  Math.max(Math.ceil(contourBounds.minY + 1), mirror.horizontalY),
+                )}
+                aria-label="Horizontal mirror axis"
+                onChange={(e) => setMirror({ horizontalY: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+        )}
 
         <hr className="card-divider" />
 
@@ -276,6 +465,14 @@ export function SvgStep() {
           onVertexDragEnd={handleVertexDragEnd}
           onVertexInsert={handleVertexInsert}
           onVertexRemove={handleVertexRemove}
+          cutLineY={flatBaseY}
+          onCutLineChange={setFlatBaseY}
+          mirrorX={mirror.verticalX}
+          mirrorSideX={mirror.verticalSide}
+          onMirrorXChange={(verticalX) => setMirror({ verticalX })}
+          mirrorY={mirror.horizontalY}
+          mirrorSideY={mirror.horizontalSide}
+          onMirrorYChange={(horizontalY) => setMirror({ horizontalY })}
         />
       </div>
 
@@ -332,9 +529,11 @@ export function SvgStep() {
           Reset edits
         </button>
 
-        <button type="button" className="btn btn-wood btn-block" onClick={() => setStep('select')}>
-          ← Back to selection
-        </button>
+        {!importedSvgRings && (
+          <button type="button" className="btn btn-wood btn-block" onClick={() => setStep('select')}>
+            ← Back to selection
+          </button>
+        )}
 
         <button type="button" className="btn btn-wood btn-block" onClick={reset}>
           <RefreshIcon size={16} />
@@ -343,9 +542,13 @@ export function SvgStep() {
 
         <MascotCallout
           message={
-            editPoints
-              ? 'Drag dots to reshape · Click edge to add · Alt/right-click dot to delete!'
-              : 'Drag to pan when zoomed · Turn on Edit points to reshape!'
+            mirror.verticalX !== null || mirror.horizontalY !== null
+              ? 'Drag the blue mirror line to align your symmetry axis!'
+              : flatBaseY !== null
+                ? 'Drag the red cut line up or down to make flat meeple feet!'
+                : editPoints
+                  ? 'Drag dots to reshape · Click edge to add · Alt/right-click dot to delete!'
+                  : 'Drag to pan when zoomed · Turn on Edit points to reshape!'
           }
         />
       </aside>
