@@ -65,6 +65,7 @@ export interface AppState {
   vectorSettings: VectorSettings;
   importedSvgRings: Ring[] | null;
   editedControlRings: Ring[] | null;
+  svgDrawMode: boolean;
   flatBaseY: number | null;
   mirror: MirrorConfig;
   stlSettings: StlSettings;
@@ -87,6 +88,7 @@ export interface AppState {
   setContourColor: (color: string) => void;
   setVectorSettings: (partial: Partial<VectorSettings>) => void;
   setEditedControlRings: (rings: Ring[] | null) => void;
+  setSvgDrawMode: (on: boolean) => void;
   setFlatBaseY: (y: number | null) => void;
   setMirror: (partial: Partial<MirrorConfig>) => void;
   setStlSettings: (partial: Partial<StlSettings>) => void;
@@ -111,6 +113,7 @@ export const useStore = create<AppState>((set) => ({
   vectorSettings: { epsilon: 1, smoothing: 2 },
   importedSvgRings: null,
   editedControlRings: null,
+  svgDrawMode: false,
   flatBaseY: null,
   mirror: { ...DEFAULT_MIRROR_CONFIG },
   stlSettings: { sizeMm: 30, sizeAxis: 'height', thicknessMm: 10 },
@@ -126,6 +129,7 @@ export const useStore = create<AppState>((set) => ({
       history: createHistory<Uint8Array | null>(30),
       importedSvgRings: null,
       editedControlRings: null,
+      svgDrawMode: false,
       flatBaseY: null,
       mirror: { ...DEFAULT_MIRROR_CONFIG },
       vectorSettings: { epsilon: 1, smoothing: 2 },
@@ -140,6 +144,7 @@ export const useStore = create<AppState>((set) => ({
       maskVersion: 0,
       history: createHistory<Uint8Array | null>(30),
       editedControlRings: null,
+      svgDrawMode: false,
       flatBaseY: null,
       mirror: { ...DEFAULT_MIRROR_CONFIG },
       tool: 'select',
@@ -155,6 +160,7 @@ export const useStore = create<AppState>((set) => ({
       history: createHistory<Uint8Array | null>(30),
       importedSvgRings: rings,
       editedControlRings: null,
+      svgDrawMode: false,
       flatBaseY: null,
       mirror: { ...DEFAULT_MIRROR_CONFIG },
       vectorSettings: { epsilon: 0, smoothing: 0 },
@@ -232,6 +238,7 @@ export const useStore = create<AppState>((set) => ({
         partial.epsilon !== undefined ? null : state.editedControlRings,
     })),
   setEditedControlRings: (editedControlRings) => set({ editedControlRings }),
+  setSvgDrawMode: (svgDrawMode) => set({ svgDrawMode }),
   setFlatBaseY: (flatBaseY) => set({ flatBaseY }),
   setMirror: (partial) =>
     set((state) => ({
@@ -252,6 +259,7 @@ export const useStore = create<AppState>((set) => ({
       history: createHistory<Uint8Array | null>(30),
       importedSvgRings: null,
       editedControlRings: null,
+      svgDrawMode: false,
       flatBaseY: null,
       mirror: { ...DEFAULT_MIRROR_CONFIG },
       vectorSettings: { epsilon: 1, smoothing: 2 },

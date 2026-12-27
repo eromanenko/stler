@@ -110,7 +110,7 @@ Data flow: `ImageBitmap → (worker) embeddings → mask (W×H Uint8) → contou
 6. **Vertical & horizontal mirror lines for symmetric contours** *(Done)*
    - Interactive vertical and/or horizontal mirror axis lines on Step 3 that reflect one half of the contour across the axis to produce a perfectly symmetric outline (with side toggle, e.g. mirror left→right or right→left, top→bottom or bottom→top).
 
-7. **Manually draw contour** *(Medium–Hard)*
+7. **Manually draw contour** *(Done)*
    - Interactive polygon/pen drawing mode (click to place vertices, close on first vertex or `Enter`; optional freehand stroke simplified with Douglas–Peucker), supporting both new outer contours and interior holes (`fill-rule="evenodd"`).
 
 8. **Edit SVG — Shift + drag to create an arc** *(Hard)*

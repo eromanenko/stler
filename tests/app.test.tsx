@@ -11,7 +11,7 @@ describe('App', () => {
   it('renders STLer heading and workflow steps', () => {
     render(<App />);
     expect(screen.getByText('STLer')).toBeInTheDocument();
-    expect(screen.getByText('v0.6.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.7.0')).toBeInTheDocument();
     expect(screen.getByText('Upload')).toBeInTheDocument();
     expect(screen.getByText('Select')).toBeInTheDocument();
     expect(screen.getByText('SVG')).toBeInTheDocument();
@@ -116,19 +116,54 @@ describe('App', () => {
 
   it('opens and closes the version history popup when clicking the version pill', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Version 0.6.0 history' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Version 0.7.0 history' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Version History' });
     expect(dialog).toBeInTheDocument();
+    expect(screen.getByText('Manual contour drawing')).toBeInTheDocument();
     expect(screen.getByText('SVG import, symmetry, flat base cut & rotation')).toBeInTheDocument();
     expect(screen.getByText('Initial board-game tabletop release')).toBeInTheDocument();
 
     const versions = Array.from(dialog.querySelectorAll('.changelog-version')).map(
       (el) => el.textContent,
     );
-    expect(versions).toEqual(['v0.6.0', 'v0.5.0']);
+    expect(versions).toEqual(['v0.7.0', 'v0.6.0', 'v0.5.0']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: 'Version History' })).not.toBeInTheDocument();
+  });
+
+  it('activates Draw contour with crosshair cursor when clicking Draw contour manually even with an existing mask', () => {
+    render(<App />);
+
+    const fakeImage = {
+      id: 201,
+      name: 'meeple',
+      originalWidth: 100,
+      originalHeight: 100,
+      width: 100,
+      height: 100,
+      scale: 1,
+      canvas: document.createElement('canvas'),
+      imageData: {
+        width: 100,
+        height: 100,
+        data: new Uint8ClampedArray(100 * 100 * 4),
+      } as ImageData,
+    } as LoadedImage;
+    const mask = new Uint8Array(100 * 100);
+    mask[5050] = 255;
+
+    act(() => {
+      useStore.getState().setImage(fakeImage);
+      useStore.getState().setMask(mask);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Draw contour manually' }));
+
+    expect(useStore.getState().step).toBe('svg');
+    expect(screen.getByLabelText('Draw contour')).toBeChecked();
+    const canvas = document.querySelector('canvas.image-canvas');
+    expect(canvas).toHaveStyle({ cursor: 'crosshair' });
   });
 });

@@ -20,6 +20,8 @@ export function SelectStep() {
   const setMaskOpacity = useStore((state) => state.setMaskOpacity);
   const maskColor = useStore((state) => state.maskColor);
   const setMaskColor = useStore((state) => state.setMaskColor);
+  const setEditedControlRings = useStore((state) => state.setEditedControlRings);
+  const setSvgDrawMode = useStore((state) => state.setSvgDrawMode);
   const setStep = useStore((state) => state.setStep);
   const reset = useStore((state) => state.reset);
 
@@ -64,6 +66,17 @@ export function SelectStep() {
   const handleConvertToSvg = () => {
     selection.commitIfActive();
     refine.setTool('select');
+    setSvgDrawMode(false);
+    setStep('svg');
+  };
+
+  const handleDrawManually = () => {
+    selection.commitIfActive();
+    refine.setTool('select');
+    setSvgDrawMode(true);
+    if (!hasForeground) {
+      setEditedControlRings([]);
+    }
     setStep('svg');
   };
 
@@ -191,6 +204,14 @@ export function SelectStep() {
             </label>
           </div>
         )}
+
+        <button
+          type="button"
+          className="btn btn-parchment btn-sm"
+          onClick={handleDrawManually}
+        >
+          Draw contour manually
+        </button>
 
         {sourceImage && (
           <>

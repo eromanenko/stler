@@ -12,6 +12,8 @@ import { useStore } from '../state/store';
 import { ColorSwatchPicker } from '../ui/ColorSwatchPicker';
 import { CubeIcon, DownloadIcon, RedoIcon, RefreshIcon, SlidersIcon, UndoIcon } from '../ui/Icons';
 import { MascotCallout } from '../ui/MascotCallout';
+import { cleanDraftRing, commitDrawnRing } from './drawContour';
+import type { DrawContourMode } from './drawContour';
 import { cloneRings, insertVertex, moveVertex, removeVertex } from './editRings';
 import { filterDegenerate } from './polygon';
 import { simplifyClosed } from './simplify';
@@ -25,6 +27,8 @@ export function SvgStep() {
   const importedSvgRings = useStore((state) => state.importedSvgRings);
   const vectorSettings = useStore((state) => state.vectorSettings);
   const editedControlRings = useStore((state) => state.editedControlRings);
+  const drawMode = useStore((state) => state.svgDrawMode);
+  const setDrawMode = useStore((state) => state.setSvgDrawMode);
   const flatBaseY = useStore((state) => state.flatBaseY);
   const mirror = useStore((state) => state.mirror);
   const contourColor = useStore((state) => state.contourColor);
@@ -38,6 +42,8 @@ export function SvgStep() {
 
   const [showMask, setShowMask] = useState(false);
   const [editPoints, setEditPoints] = useState(false);
+  const [drawCombineMode, setDrawCombineMode] = useState<DrawContourMode>('add');
+  const [draftPoints, setDraftPoints] = useState<Pt[]>([]);
   const [selectedVertex, setSelectedVertex] = useState<VertexSelection | null>(null);
   const [editHistory, setEditHistory] = useState<History<Ring[] | null>>(() =>
     createHistory<Ring[] | null>(30),
@@ -154,12 +160,47 @@ export function SvgStep() {
     setSelectedVertex(null);
   }, [pushEditSnapshot, setEditedControlRings]);
 
+  const handleDrawPoint = useCallback((pt: Pt) => {
+    setDraftPoints((prev) => [...prev, pt]);
+  }, []);
+
+  const handleDrawClose = useCallback(() => {
+    const cleaned = cleanDraftRing(draftPoints);
+    if (!cleaned) {
+      setDraftPoints([]);
+      return;
+    }
+    pushEditSnapshot(useStore.getState().editedControlRings);
+    const next = commitDrawnRing(activeControlRings, cleaned, drawCombineMode);
+    setEditedControlRings(next);
+    setDraftPoints([]);
+    setSelectedVertex(null);
+  }, [activeControlRings, draftPoints, drawCombineMode, pushEditSnapshot, setEditedControlRings]);
+
+  const handleDrawUndoPoint = useCallback(() => {
+    setDraftPoints((prev) => prev.slice(0, -1));
+  }, []);
+
+  const handleDrawCancel = useCallback(() => {
+    setDraftPoints([]);
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditableTarget(event.target)) return;
       const mod = event.ctrlKey || event.metaKey;
       const lower = event.key.toLowerCase();
 
+      if (drawMode && event.key === 'Enter' && draftPoints.length >= 3) {
+        event.preventDefault();
+        handleDrawClose();
+        return;
+      }
+      if (drawMode && event.key === 'Escape' && draftPoints.length > 0) {
+        event.preventDefault();
+        handleDrawCancel();
+        return;
+      }
       if (mod && lower === 'z' && event.shiftKey) {
         event.preventDefault();
         handleRedo();
@@ -172,18 +213,40 @@ export function SvgStep() {
       }
       if (mod && lower === 'z') {
         event.preventDefault();
-        handleUndo();
+        if (drawMode && draftPoints.length > 0) {
+          handleDrawUndoPoint();
+        } else {
+          handleUndo();
+        }
         return;
       }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedVertex && editPoints) {
-        event.preventDefault();
-        handleVertexRemove(selectedVertex.ringIndex, selectedVertex.pointIndex);
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (drawMode && draftPoints.length > 0) {
+          event.preventDefault();
+          handleDrawUndoPoint();
+          return;
+        }
+        if (selectedVertex && editPoints) {
+          event.preventDefault();
+          handleVertexRemove(selectedVertex.ringIndex, selectedVertex.pointIndex);
+        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editPoints, handleRedo, handleUndo, handleVertexRemove, selectedVertex]);
+  }, [
+    draftPoints.length,
+    drawMode,
+    editPoints,
+    handleDrawCancel,
+    handleDrawClose,
+    handleDrawUndoPoint,
+    handleRedo,
+    handleUndo,
+    handleVertexRemove,
+    selectedVertex,
+  ]);
 
   if (!image) return null;
 
@@ -250,11 +313,83 @@ export function SvgStep() {
             checked={editPoints}
             onChange={(e) => {
               setEditPoints(e.target.checked);
-              if (!e.target.checked) setSelectedVertex(null);
+              if (e.target.checked) {
+                setDrawMode(false);
+                setDraftPoints([]);
+              } else {
+                setSelectedVertex(null);
+              }
             }}
           />
           <span>Edit points</span>
         </label>
+
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={drawMode}
+            onChange={(e) => {
+              setDrawMode(e.target.checked);
+              if (e.target.checked) {
+                setEditPoints(false);
+                setSelectedVertex(null);
+              } else {
+                setDraftPoints([]);
+              }
+            }}
+          />
+          <span>Draw contour</span>
+        </label>
+
+        {drawMode && (
+          <div className="card-section">
+            <div className="segmented" role="group" aria-label="Draw contour mode">
+              <button
+                type="button"
+                className={drawCombineMode === 'add' ? 'seg-btn active' : 'seg-btn'}
+                onClick={() => setDrawCombineMode('add')}
+              >
+                Add / Hole
+              </button>
+              <button
+                type="button"
+                className={drawCombineMode === 'replace' ? 'seg-btn active' : 'seg-btn'}
+                onClick={() => setDrawCombineMode('replace')}
+              >
+                Replace
+              </button>
+            </div>
+            {draftPoints.length > 0 && (
+              <>
+                <span className="card-label">Drawing: {draftPoints.length} pts</span>
+                <div className="cleanup-grid">
+                  <button
+                    type="button"
+                    className="btn btn-parchment btn-sm"
+                    disabled={draftPoints.length < 3}
+                    onClick={handleDrawClose}
+                  >
+                    Close (Enter)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-parchment btn-sm"
+                    onClick={handleDrawUndoPoint}
+                  >
+                    Undo pt
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-parchment btn-sm"
+                  onClick={handleDrawCancel}
+                >
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         <ColorSwatchPicker
           label="Contour color"
@@ -473,6 +608,10 @@ export function SvgStep() {
           mirrorY={mirror.horizontalY}
           mirrorSideY={mirror.horizontalSide}
           onMirrorYChange={(horizontalY) => setMirror({ horizontalY })}
+          drawMode={drawMode}
+          draftPoints={draftPoints}
+          onDrawPoint={handleDrawPoint}
+          onDrawClose={handleDrawClose}
         />
       </div>
 
@@ -542,13 +681,15 @@ export function SvgStep() {
 
         <MascotCallout
           message={
-            mirror.verticalX !== null || mirror.horizontalY !== null
-              ? 'Drag the blue mirror line to align your symmetry axis!'
-              : flatBaseY !== null
-                ? 'Drag the red cut line up or down to make flat meeple feet!'
-                : editPoints
-                  ? 'Drag dots to reshape · Click edge to add · Alt/right-click dot to delete!'
-                  : 'Drag to pan when zoomed · Turn on Edit points to reshape!'
+            drawMode
+              ? 'Click to place corners · Click first dot or press Enter to close (draw inside to make a hole)!'
+              : mirror.verticalX !== null || mirror.horizontalY !== null
+                ? 'Drag the blue mirror line to align your symmetry axis!'
+                : flatBaseY !== null
+                  ? 'Drag the red cut line up or down to make flat meeple feet!'
+                  : editPoints
+                    ? 'Drag dots to reshape · Click edge to add · Alt/right-click dot to delete!'
+                    : 'Drag to pan when zoomed · Turn on Edit points to reshape!'
           }
         />
       </aside>

@@ -5,6 +5,7 @@ import { useStore } from '../state/store';
 import type { BrushMode } from '../state/store';
 import { hexToRgb } from '../app/colors';
 import type { Pt, Ring } from '../vector/types';
+import { isDuplicateLastPoint, isNearClosePoint } from '../vector/drawContour';
 import { findNearestEdge, findNearestVertex } from '../vector/editRings';
 import type { EdgeHit, VertexHit } from '../vector/editRings';
 import { writeMaskToRgba } from './maskOverlay';
@@ -65,6 +66,10 @@ export interface ImageCanvasProps {
   mirrorY?: number | null;
   mirrorSideY?: 'top' | 'bottom';
   onMirrorYChange?: (y: number) => void;
+  drawMode?: boolean;
+  draftPoints?: Pt[];
+  onDrawPoint?: (pt: Pt) => void;
+  onDrawClose?: () => void;
 }
 
 const DRAG_THRESHOLD_PX = 4;
@@ -103,6 +108,10 @@ export function ImageCanvas({
   mirrorY = null,
   mirrorSideY = 'top',
   onMirrorYChange,
+  drawMode = false,
+  draftPoints,
+  onDrawPoint,
+  onDrawClose,
 }: ImageCanvasProps) {
   const image = useStore((state) => state.image);
   const mask = useStore((state) => state.mask);
@@ -360,6 +369,71 @@ export function ImageCanvas({
     ctx.lineWidth = 1 / currentView.scale;
     ctx.strokeRect(0, 0, image.width, image.height);
 
+    if (drawMode && draftPoints && draftPoints.length > 0) {
+      const s = currentView.scale;
+      const snapClose =
+        cursorImgPos !== null &&
+        isHovering &&
+        !isPanning &&
+        !spacePressed &&
+        isNearClosePoint(draftPoints, cursorImgPos, 12 / s);
+
+      ctx.save();
+      if (snapClose) {
+        ctx.beginPath();
+        ctx.moveTo(draftPoints[0].x, draftPoints[0].y);
+        for (let i = 1; i < draftPoints.length; i++) {
+          ctx.lineTo(draftPoints[i].x, draftPoints[i].y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.14)';
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(draftPoints[0].x, draftPoints[0].y);
+      for (let i = 1; i < draftPoints.length; i++) {
+        ctx.lineTo(draftPoints[i].x, draftPoints[i].y);
+      }
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2 / s;
+      ctx.stroke();
+
+      if (cursorImgPos && isHovering && !isPanning && !spacePressed) {
+        const last = draftPoints[draftPoints.length - 1];
+        const target = snapClose ? draftPoints[0] : cursorImgPos;
+        ctx.beginPath();
+        ctx.moveTo(last.x, last.y);
+        ctx.lineTo(target.x, target.y);
+        ctx.strokeStyle = 'rgba(34, 197, 94, 0.85)';
+        ctx.lineWidth = 1.75 / s;
+        ctx.setLineDash([6 / s, 4 / s]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      for (let i = 0; i < draftPoints.length; i++) {
+        const pt = draftPoints[i];
+        const isFirst = i === 0;
+        const canCloseHere = isFirst && draftPoints.length >= 3;
+        if (isFirst && snapClose) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 10 / s, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(34, 197, 94, 0.9)';
+          ctx.lineWidth = 2 / s;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, (canCloseHere ? 6 : 4.5) / s, 0, Math.PI * 2);
+        ctx.fillStyle = canCloseHere ? '#22c55e' : '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#14532d';
+        ctx.lineWidth = 1.5 / s;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     if (cutLineY !== null && Number.isFinite(cutLineY)) {
       const s = currentView.scale;
       const discardH = Math.max(0, image.height - cutLineY);
@@ -566,7 +640,9 @@ export function ImageCanvas({
     controlRings,
     cursorImgPos,
     cutLineY,
+    draftPoints,
     dragBox,
+    drawMode,
     hoveredEdge,
     hoveredVertex,
     image,
@@ -764,6 +840,29 @@ export function ImageCanvas({
         canvas.setPointerCapture(event.pointerId);
         return;
       }
+    }
+
+    if (event.button === 0 && drawMode) {
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const imgPt = clampToImage(
+        screenToImage(viewRef.current, event.clientX - rect.left, event.clientY - rect.top),
+        image.width,
+        image.height,
+      );
+      const snapRadius = 12 / viewRef.current.scale;
+      if (draftPoints && isNearClosePoint(draftPoints, imgPt, snapRadius)) {
+        onDrawClose?.();
+        return;
+      }
+      if (event.detail >= 2 && draftPoints && draftPoints.length >= 3) {
+        onDrawClose?.();
+        return;
+      }
+      if (!draftPoints || !isDuplicateLastPoint(draftPoints, imgPt, 2 / viewRef.current.scale)) {
+        onDrawPoint?.(imgPt);
+      }
+      return;
     }
 
     if (event.button === 0 && controlRings) {
@@ -1148,6 +1247,11 @@ export function ImageCanvas({
   const hBar = computeScrollbar(image.width, containerSize.width, view.offsetX, view.scale);
   const vBar = computeScrollbar(image.height, containerSize.height, view.offsetY, view.scale);
   const defaultPan = !brush && !onImageClick && !onImageBox;
+  const isSnapClose =
+    drawMode &&
+    cursorImgPos !== null &&
+    draftPoints !== undefined &&
+    isNearClosePoint(draftPoints, cursorImgPos, 12 / view.scale);
   const cursorStyle = isPanning
     ? 'grabbing'
     : spacePressed
@@ -1158,7 +1262,11 @@ export function ImageCanvas({
           ? 'ew-resize'
           : draggingMirror === 'y' || hoveredMirror === 'y'
             ? 'ns-resize'
-            : controlRings
+            : drawMode
+              ? isSnapClose
+                ? 'pointer'
+                : 'crosshair'
+              : controlRings
         ? isDraggingVertex
           ? 'grabbing'
           : hoveredVertex
@@ -1220,7 +1328,9 @@ export function ImageCanvas({
             setHoveredEdge(null);
           }}
           onContextMenu={onContextMenu}
-          onDoubleClick={fitToContainer}
+          onDoubleClick={() => {
+            if (!drawMode) fitToContainer();
+          }}
         />
 
         {hBar.visible && (

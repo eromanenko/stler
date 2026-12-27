@@ -7,6 +7,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.7.0',
+    date: '2026-12-27',
+    title: 'Manual contour drawing',
+    changes: [
+      'Manually draw contours on Step 3 (SVG) by clicking to place corners, with a live dashed preview and snap-to-first-dot / double-click / Enter closing.',
+      'Supports Add / Hole mode (draw inside an existing shape to cut a hole) and Replace mode, plus Undo point, Cancel, and full Undo/Redo history.',
+      'Added a Draw contour manually button in the Step 2 left panel to jump straight into manual drawing over any loaded image.',
+    ],
+  },
+  {
     version: '0.6.0',
     date: '2026-12-26',
     title: 'SVG import, symmetry, flat base cut & rotation',

@@ -23,6 +23,7 @@ export default function App() {
   const mask = useStore((state) => state.mask);
   const maskVersion = useStore((state) => state.maskVersion);
   const importedSvgRings = useStore((state) => state.importedSvgRings);
+  const editedControlRings = useStore((state) => state.editedControlRings);
   const setStep = useStore((state) => state.setStep);
   const reset = useStore((state) => state.reset);
 
@@ -40,7 +41,15 @@ export default function App() {
   const isStepEnabled = (id: Step): boolean => {
     if (id === 'upload') return true;
     if (id === 'select') return image !== null && importedSvgRings === null;
-    return image !== null && (hasMask || importedSvgRings !== null);
+    if (id === 'svg') {
+      return image !== null && (hasMask || importedSvgRings !== null || editedControlRings !== null);
+    }
+    return (
+      image !== null &&
+      (hasMask ||
+        importedSvgRings !== null ||
+        (editedControlRings !== null && editedControlRings.length > 0))
+    );
   };
 
   const handleStepClick = (id: Step) => {
