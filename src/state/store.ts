@@ -45,6 +45,7 @@ export interface StlSettings {
   sizeMm: number;
   sizeAxis: 'width' | 'height';
   thicknessMm: number;
+  bevelMm: number;
 }
 
 export interface AppState {
@@ -116,7 +117,7 @@ export const useStore = create<AppState>((set) => ({
   svgDrawMode: false,
   flatBaseY: null,
   mirror: { ...DEFAULT_MIRROR_CONFIG },
-  stlSettings: { sizeMm: 30, sizeAxis: 'height', thicknessMm: 10 },
+  stlSettings: { sizeMm: 30, sizeAxis: 'height', thicknessMm: 10, bevelMm: 0 },
   setStep: (step) => set({ step }),
   setEngine: (engine) => set({ engine }),
   setImage: (img) =>

@@ -95,13 +95,15 @@ describe('useStore', () => {
       sizeMm: 30,
       sizeAxis: 'height',
       thicknessMm: 10,
+      bevelMm: 0,
     });
 
-    useStore.getState().setStlSettings({ thicknessMm: 6.5, sizeAxis: 'width' });
+    useStore.getState().setStlSettings({ thicknessMm: 6.5, sizeAxis: 'width', bevelMm: 0.5 });
     expect(useStore.getState().stlSettings).toEqual({
       sizeMm: 30,
       sizeAxis: 'width',
       thicknessMm: 6.5,
+      bevelMm: 0.5,
     });
   });
 

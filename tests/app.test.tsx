@@ -11,7 +11,7 @@ describe('App', () => {
   it('renders STLer heading and workflow steps', () => {
     render(<App />);
     expect(screen.getByText('STLer')).toBeInTheDocument();
-    expect(screen.getByText('v0.7.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.7.1')).toBeInTheDocument();
     expect(screen.getByText('Upload')).toBeInTheDocument();
     expect(screen.getByText('Select')).toBeInTheDocument();
     expect(screen.getByText('SVG')).toBeInTheDocument();
@@ -116,10 +116,11 @@ describe('App', () => {
 
   it('opens and closes the version history popup when clicking the version pill', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Version 0.7.0 history' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Version 0.7.1 history' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Version History' });
     expect(dialog).toBeInTheDocument();
+    expect(screen.getByText('Beveled edges & board-game size presets')).toBeInTheDocument();
     expect(screen.getByText('Manual contour drawing')).toBeInTheDocument();
     expect(screen.getByText('SVG import, symmetry, flat base cut & rotation')).toBeInTheDocument();
     expect(screen.getByText('Initial board-game tabletop release')).toBeInTheDocument();
@@ -127,7 +128,7 @@ describe('App', () => {
     const versions = Array.from(dialog.querySelectorAll('.changelog-version')).map(
       (el) => el.textContent,
     );
-    expect(versions).toEqual(['v0.7.0', 'v0.6.0', 'v0.5.0']);
+    expect(versions).toEqual(['v0.7.1', 'v0.7.0', 'v0.6.0', 'v0.5.0']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: 'Version History' })).not.toBeInTheDocument();

@@ -113,5 +113,38 @@ Data flow: `ImageBitmap → (worker) embeddings → mask (W×H Uint8) → contou
 7. **Manually draw contour** *(Done)*
    - Interactive polygon/pen drawing mode (click to place vertices, close on first vertex or `Enter`; optional freehand stroke simplified with Douglas–Peucker), supporting both new outer contours and interior holes (`fill-rule="evenodd"`).
 
-8. **Edit SVG — Shift + drag to create an arc** *(Hard)*
-   - Upgrade contour representation from pure polylines (`Pt[]`) to typed segments (`line` / `arc` or quadratic Bézier `Q`), enabling `Shift + drag` on an edge to bend it into a smooth arc, with full support in canvas rendering, hit-testing, undo/redo, SVG export (`A`/`Q` commands), and STL extrusion.
+8. **Beveled / chamfered edges (Step 4)** *(Done)*
+   - Optional **Edge bevel** slider using Three.js `ExtrudeGeometry` bevel options (clamped safely to thickness and shape span) for smooth, wood-like meeple and token edges.
+
+9. **Board-game size presets (Step 4)** *(Done)*
+   - One-click chips for **Classic Meeple (`16 mm`)**, **Chunky Meeple (`24 mm`)**, **Token / Coin (`22 × 4 mm`)**, and **Standee (`35 × 3 mm`)**.
+
+10. **PWA / offline install** *(Easy)*
+    - Add a web manifest and service worker so STLer can be installed like a desktop app and used offline once the AI model is cached.
+
+11. **Session auto-save (IndexedDB / localStorage)** *(Easy–Medium)*
+    - Preserve the current image, mask, and vector edits across accidental page reloads.
+
+12. **Quick token shapes (Circle / Hex / Octagon / Shield)** *(Easy–Medium)*
+    - Drop a clean geometric base or cutout ring on Step 3 for circular or hexagonal game tokens with custom icons/holes inside.
+
+13. **Freehand draw mode** *(Easy–Medium)*
+    - Drag to sketch a contour freehand and auto-simplify on release (complementing click-to-place polygon corners).
+
+14. **Standee / pedestal base** *(Medium)*
+    - Toggle to attach a circular, square, or hex base (configurable diameter & height) beneath the figure so narrow silhouettes stand cleanly on the table.
+
+15. **Thin-feature printability warning** *(Medium)*
+    - Flag when narrow parts (arms, hats, swords) fall below `~1.0 mm` at the chosen size before slicing on a `0.4 mm` nozzle.
+
+16. **Contour offset / expand / shrink (`± px`)** *(Medium)*
+    - Thicken fragile meeple limbs or shrink tokens slightly for a clean fit inside board-game organizer trays.
+
+17. **Sticker-sheet / multi-object export** *(Medium)*
+    - Export each disconnected contour as its own `.stl` file (or a `.zip` pack) — ideal for multi-item sheets.
+
+18. **Two-level embossed tokens (filament-swap friendly)** *(Medium–Hard)*
+    - Place a second detail contour raised (`+0.6 mm`) or recessed (`-0.6 mm`) on top of a token base for easy two-color 3D printing via pause-at-layer.
+
+19. **Edit SVG — Shift + drag to create an arc** *(Hard)*
+    - Upgrade contour representation from pure polylines (`Pt[]`) to typed segments (`line` / `arc` or quadratic Bézier `Q`), enabling `Shift + drag` on an edge to bend it into a smooth arc, with full support in canvas rendering, hit-testing, undo/redo, SVG export (`A`/`Q` commands), and STL extrusion.

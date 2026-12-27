@@ -88,4 +88,49 @@ describe('mesh pipeline (SVG -> STL)', () => {
       }),
     ).toThrow();
   });
+
+  it('extrudes beveled edges as a watertight mesh preserving exact total thickness', () => {
+    const flat = extrudeSvg(SQUARE_WITH_HOLE_SVG, {
+      sizeMm: 30,
+      sizeAxis: 'height',
+      thicknessMm: 8,
+      bevelMm: 0,
+    });
+    const beveled = extrudeSvg(SQUARE_WITH_HOLE_SVG, {
+      sizeMm: 30,
+      sizeAxis: 'height',
+      thicknessMm: 8,
+      bevelMm: 0.6,
+    });
+    const report = checkGeometry(beveled.geometry);
+    const box = beveled.geometry.boundingBox!;
+
+    expect(report.hasNaN).toBe(false);
+    expect(report.watertight).toBe(true);
+    expect(report.valid).toBe(true);
+    expect(beveled.triangleCount).toBeGreaterThan(flat.triangleCount);
+    expect(box.min.z).toBeCloseTo(0, 2);
+    expect(box.max.z).toBeCloseTo(8, 2);
+    expect(beveled.thicknessMm).toBeCloseTo(8, 2);
+
+    flat.geometry.dispose();
+    beveled.geometry.dispose();
+  });
+
+  it('clamps oversized bevelMm safely and keeps the mesh watertight at exact thickness', () => {
+    const result = extrudeSvg(RECT_SVG, {
+      sizeMm: 22,
+      sizeAxis: 'height',
+      thicknessMm: 4,
+      bevelMm: 10,
+    });
+    const report = checkGeometry(result.geometry);
+
+    expect(report.hasNaN).toBe(false);
+    expect(report.watertight).toBe(true);
+    expect(report.valid).toBe(true);
+    expect(result.thicknessMm).toBeCloseTo(4, 2);
+
+    result.geometry.dispose();
+  });
 });

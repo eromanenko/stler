@@ -16,6 +16,7 @@ import { buildVectorFromControlRings, vectorizeMask } from '../vector/vectorize'
 import { geometryToBinaryStl } from './exportStl';
 import { extrudeSvg } from './extrude';
 import { checkGeometry } from './meshChecks';
+import { STL_PRESETS } from './presets';
 
 const Viewer = lazy(() => import('../viewer/Viewer'));
 
@@ -173,6 +174,30 @@ export function StlStep() {
           <span>Model size (mm)</span>
         </h2>
 
+        <div className="card-section">
+          <span className="card-label">Presets</span>
+          <div className="cleanup-grid" role="group" aria-label="Board-game size presets">
+            {STL_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="btn btn-parchment btn-sm"
+                title={`${preset.sizeMm} mm tall · ${preset.thicknessMm} mm thick · ${preset.bevelMm.toFixed(1)} mm bevel`}
+                onClick={() =>
+                  setStlSettings({
+                    sizeAxis: preset.sizeAxis,
+                    sizeMm: preset.sizeMm,
+                    thicknessMm: preset.thicknessMm,
+                    bevelMm: preset.bevelMm,
+                  })
+                }
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <label className="field-row" htmlFor="stl-width-mm">
           <span>Width</span>
           <input
@@ -215,6 +240,24 @@ export function StlStep() {
             aria-label="Thickness (mm)"
             value={stlSettings.thicknessMm}
             onChange={(e) => handleThicknessChange(e.target.value)}
+          />
+        </label>
+
+        <label className="slider-row">
+          <span className="slider-header">
+            <span>Edge bevel</span>
+            <span className="slider-value">
+              {stlSettings.bevelMm > 0 ? `${stlSettings.bevelMm.toFixed(1)} mm` : 'Off'}
+            </span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={2.5}
+            step={0.1}
+            value={stlSettings.bevelMm}
+            aria-label="Edge bevel (mm)"
+            onChange={(e) => setStlSettings({ bevelMm: Number(e.target.value) })}
           />
         </label>
 

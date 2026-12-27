@@ -7,6 +7,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.7.1',
+    date: '2026-12-27',
+    title: 'Beveled edges & board-game size presets',
+    changes: [
+      'Added an Edge bevel slider (0–2.5 mm) on Step 4 (STL) for smooth, chamfered meeple and token edges while keeping total thickness exact and meshes watertight.',
+      'Added one-click Board-game size presets on Step 4: Classic Meeple (16 mm), Chunky Meeple (24 mm), Token / Coin (22 × 4 mm), and Standee (35 × 3 mm).',
+    ],
+  },
+  {
     version: '0.7.0',
     date: '2026-12-27',
     title: 'Manual contour drawing',

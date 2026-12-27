@@ -7,6 +7,7 @@ export interface ExtrudeOptions {
   sizeMm: number;
   sizeAxis: SizeAxis;
   thicknessMm: number;
+  bevelMm?: number;
   curveSegments?: number;
 }
 
@@ -123,11 +124,33 @@ export function extrudeShapes(
     throw new Error('No valid shapes remain after scaling');
   }
 
-  const geometry = new THREE.ExtrudeGeometry(scaledShapes, {
-    depth: options.thicknessMm,
-    bevelEnabled: false,
-    curveSegments,
-  });
+  const rawBevel = options.bevelMm ?? 0;
+  const scaledW = bounds.width * mmPerPx;
+  const scaledH = bounds.height * mmPerPx;
+  const effectiveBevel =
+    rawBevel > 0 && Number.isFinite(rawBevel)
+      ? Math.min(rawBevel, options.thicknessMm * 0.4, Math.min(scaledW, scaledH) * 0.25)
+      : 0;
+  const useBevel = effectiveBevel > 0.01;
+
+  const geometry = new THREE.ExtrudeGeometry(
+    scaledShapes,
+    useBevel
+      ? {
+          depth: Math.max(0.05, options.thicknessMm - 2 * effectiveBevel),
+          bevelEnabled: true,
+          bevelThickness: effectiveBevel,
+          bevelSize: effectiveBevel,
+          bevelOffset: 0,
+          bevelSegments: 3,
+          curveSegments,
+        }
+      : {
+          depth: options.thicknessMm,
+          bevelEnabled: false,
+          curveSegments,
+        },
+  );
 
   geometry.computeBoundingBox();
   const box = geometry.boundingBox;
